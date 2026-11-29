@@ -799,6 +799,10 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     except Exception as e: log(f"Laboratorio: escenarios_bloque no se guardó: {e}")
     try: _registrar_escenarios_bloque(ts, P, ctx, par, log, archivo=F_ESC_BLOQUE_V2, horas_esc=_ESC_HORAS_V2, v2=True)   # cerebro 28 nov: + 0 y 5 h
     except Exception as e: log(f"Laboratorio: escenarios_bloque_v2 no se guardó: {e}")
+    try: _registrar_freno_rezago(log)   # cerebro 29 nov: subida prometida vs llegada con 0/1/2 días de rezago (solo registro)
+    except Exception as e: log(f"Laboratorio: freno_rezago no se guardó: {e}")
+    try: _registrar_amaluza_area(par, log)   # cerebro 29 nov: área implícita diaria de Amaluza (solo registro)
+    except Exception as e: log(f"Laboratorio: amaluza_area no se guardó: {e}")
     reg = _leer(F_PRED, {"corridas": []})
     reg["corridas"] = [x for x in reg["corridas"] if x["ts"] != ts] + [
         {"ts": ts, "cota": datos["cota"], "tray": tray, "rasgos": _rasgos(P, ctx, mod, datos)}]
@@ -5371,3 +5375,145 @@ _ESC_HORAS_V2 = (0.0, 5.0, 8.5, 12.5, 18.0)   # CONGELADO 2026-11-28
 _NOTA_ESC_V2 = ("Líder de Mazar 28 nov, CONGELADO 2026-11-28: como escenarios_bloque (111 m³/s, sábado ×0,77, entrada plana = caudal "
                 "Celec de la corrida, curva del titular, sin piso) con 0, 5, 8,5, 12,5 y 18 h de bloque por laborable; domingo/feriado "
                 "= mín(6 h, horas del escenario). Primera corrida del día desde las 06:00. Solo registro.")
+
+
+_OR_C29 = "cerebro 2026-11-29"
+CONGELADO_C29 = "2026-11-29"
+# embalse_area045 (líder de Mazar 29 nov, pieza). embalse_combinado no corre con Amaluza bajo su piso (parametros_modelo.json:
+# 1.971,3 m): bajo el piso el volumen vale 0 y el déficit sale 0 (27 nov 23:00 → 29 nov 08:00 sin trayectoria). Aquí, bajo
+# 1.972 m, el volumen de Amaluza baja 0,45 hm³ por metro (cifra del líder; revisor 29 nov: el balance diario de Celec es muy
+# disperso, 0,04–2,43 hm³/m con 6 días negativos del 9 al 28 nov y mediana 1,02 en amaluza_area.json: el 0,45 es una
+# elección incierta), con piso en 1.969,5 m; quiebre no físico en 1.972 m (0,45 abajo, ~0,20 de la curva arriba);
+# sobre 1.972 m, la curva del titular (_vol_am). Mismo descuento que embalse_combinado (el déficit frente a la mediana de 7
+# días se resta de Mazar). Reparos que quedan escritos (retador y Gemini Neon 29 nov): la curva del titular da 0,08–0,20
+# hm³/m entre 1.971 y 1.972 m (0,45 es el borde bajo del balance), el piso 1.969,5 se eligió viendo el mínimo de hoy y el
+# descuento depende de la hora del trasvase (cota instantánea de Amaluza). CONGELADO 2026-11-29.
+_AREA045, _AREA045_TECHO, _AREA045_PISO = 0.45, 1972.0, 1969.5
+
+
+def _vol_am045(h, par):
+    if h >= _AREA045_TECHO:
+        return _vol_am(h, par)
+    return _vol_am(_AREA045_TECHO, par) - _AREA045 * (_AREA045_TECHO - max(float(h), _AREA045_PISO))
+
+
+def c_embalse_area045(P, ctx, mod):
+    par = mod.get("_par")
+    if not par:
+        return None
+    ref = _amaluza_ref(par); am = ctx.get("amaluzaCota")
+    if ref is None or not isinstance(am, (int, float)):
+        return None
+    d = _vol_am045(ref, par) - _vol_am045(am, par)
+    if abs(d) < 0.05:
+        return P, ctx, {"amaluza_normal": ref, "deficit_hm3": round(d, 3)}   # sin traspaso que contar = titular
+    a, b = par["curva_mazar"]["a"], par["curva_mazar"]["b"]
+    vol = lambda x: a * x + b * x * x / 2
+    xo = lambda v: 0.0 if v <= 0 else (-a + math.sqrt(a * a + 2 * b * v)) / b
+    c0 = ctx["cota"]; ctx["cota"] = round(2115 + xo(max(0.0, vol(c0 - 2115) - d)), 3)
+    ctx["amaluzaCota"] = ref
+    return P, ctx, {"amaluza_normal": ref, "amaluza_cota": am, "deficit_hm3": round(d, 3),
+                    "cota_mazar": c0, "cota_combinada": ctx["cota"]}
+
+
+_cand_3nov("embalse_area045", c_embalse_area045, "Mazar + Amaluza con área fija de Amaluza bajo 1.972 m",
+           "Líder de Mazar 29 nov: embalse_combinado se apaga con Amaluza bajo su piso de 1.971,3 m (déficit = 0) justo cuando "
+           "Amaluza estuvo en su mínimo de 21 días (1.969,85 m el 28 nov) y Mazar turbinó para reponerla. Aquí, bajo 1.972 m, "
+           "Amaluza guarda 0,45 hm³ por metro (cifra del líder; el balance diario de Celec es muy disperso: 0,04–2,43 hm³/m del "
+           "9 al 28 nov, mediana 1,02 en amaluza_area.json; el 0,45 es una elección incierta), con piso 1.969,5 m; lo que le falta frente a "
+           "su mediana de 7 días se descuenta de Mazar. Espera +5 % a 1 día. Reparos (retador, Gemini Neon): 0,45 es el borde "
+           "bajo del balance y la curva del titular da 0,08–0,20 entre 1.971 y 1.972 m; el piso se eligió viendo el mínimo de "
+           "hoy; el descuento cambia según la hora del trasvase. CONGELADO 2026-11-29.", origen=_OR_C29)
+
+
+def c_fresca_lunes_coca2(P, ctx, mod):
+    """Combinación del líder de Mazar 29 nov: sin_memoria (vaciar la memoria primero) + lunes_laboral_cenace (fijar el lunes
+    después) + río Coca real desde el día 2. Estricta como _combinar (lunes_laboral_cenace corre siempre: sin disparo deja el
+    titular)."""
+    return _combinar(P, ctx, mod, c_sin_memoria, c_lunes_laboral_cenace, _coca_real_desde_dia2)
+
+
+_cand_3nov("fresca_lunes_coca2", c_fresca_lunes_coca2, "Sin memoria + lunes laboral + Coca real desde el día 2",
+           "Líder de Mazar 29 nov (espera +8 % a 1 día): rezago de la memoria (sin_memoria), cambio de tipo de día "
+           "(lunes_laboral_cenace) y Coca desde el día 2 (coca_real_desde_dia2). Revisor 29 nov: no son ventanas separadas: la "
+           "memoria actúa en todo el horizonte (días 2+ no nulos), así que sin_memoria se pisa con el Coca desde el día 2. Piezas "
+           "sueltas ya en sombra. Reparos (Gemini Neon): las cifras del líder son de la ventana de 7 días (en el acumulado "
+           "sin_memoria pierde −5,1 % y coca_rio_real −9,3 % a 1 día); lunes_laboral_cenace no se activa este domingo/lunes "
+           "(Mazar ya turbinó 462 MWh de madrugada) y, cuando se activa, salta los días con cortes (24–27 nov) y toma el lunes "
+           "23 nov (1.972 MWh). Se mide tal como se propuso.", origen=_OR_C29)
+
+
+# Registros del líder de Mazar 29 nov (solo registro, no cambian ningún número). Se recalculan desde el historial en cada
+# corrida (baratos). CONGELADO 2026-11-29.
+F_FRENO_REZAGO = os.path.join(DIR, "freno_rezago.json")
+F_AMALUZA_AREA = os.path.join(DIR, "amaluza_area.json")
+
+
+def _registrar_freno_rezago(log=print):
+    """freno_rezago: por día de emisión (primera corrida guardada del día, ≥ 05:00), subida de caudal prometida para el día
+    siguiente (q0·serie[1] − q0, serie bruta de registro/paute_predicciones.json) frente a lo que llegó (Celec diario − q0) con
+    0, 1 y 2 días de rezago. Días con promesa ≤ 2 m³/s = 'seco' (aparte). Resumen: Σ llegó ÷ Σ prometido, últimos 21 días."""
+    preds = _leer(os.path.join("registro", "paute_predicciones.json"), []) or []
+    obs = {k: v.get("q") for k, v in (_leer(F_CELEC_DIA, {}) or {}).items() if isinstance(v.get("q"), (int, float))}
+    primera = {}
+    for p in preds:
+        try:
+            t0 = datetime.fromisoformat(p["ts"])
+        except Exception:
+            continue
+        if t0.hour < 5 or not p.get("q0") or not p.get("serie") or len(p["serie"]) < 2:
+            continue
+        d = t0.date().isoformat()
+        if d not in primera or p["ts"] < primera[d]["ts"]:
+            primera[d] = p
+    dias = {}
+    for d, p in sorted(primera.items()):
+        d0 = datetime.fromisoformat(d).date(); q0 = float(p["q0"])
+        prom = q0 * float(p["serie"][1]) - q0
+        fila = {"ts": p["ts"], "q0": q0, "prometido_m3s": round(prom, 2), "tipo": "seco" if prom <= 2 else "subida"}
+        for L in (0, 1, 2):
+            o = obs.get((d0 + timedelta(days=1 + L)).isoformat())
+            fila[f"llego_r{L}"] = round(o - q0, 2) if o is not None else None
+            fila[f"fraccion_r{L}"] = round((o - q0) / prom, 3) if (o is not None and prom > 2) else None
+        dias[d] = fila
+    claves = sorted(dias)[-21:]
+    res = {}
+    for L in (0, 1, 2):
+        xs = [dias[k] for k in claves if dias[k]["tipo"] == "subida" and dias[k][f"llego_r{L}"] is not None]
+        sp = sum(x["prometido_m3s"] for x in xs)
+        res[f"r{L}"] = {"casos": len(xs), "fraccion": round(sum(x[f"llego_r{L}"] for x in xs) / sp, 3) if sp > 0 else None}
+    res["dias_secos"] = sum(1 for k in claves if dias[k]["tipo"] == "seco")
+    with open(F_FRENO_REZAGO, "w", encoding="utf-8") as fo:
+        json.dump({"nota": "Líder de Mazar 29 nov (lo pidió el retador el 28): subida de caudal prometida a 1 día vs lo llegado "
+                           "con 0, 1 y 2 días de rezago (Celec diario). 'seco' = promesa ≤ 2 m³/s. Solo registro. CONGELADO 2026-11-29.",
+                   "resumen_21d": res, "dias": {k: dias[k] for k in sorted(dias)[-60:]}}, fo, ensure_ascii=False, separators=(",", ":"))
+
+
+def _registrar_amaluza_area(par, log=print):
+    """amaluza_area: área implícita diaria de Amaluza (hm³/m) = (lo que soltó Mazar + intermedia 0,46 × caudal de Mazar −
+    lo que turbinaron Molino + Sopladora) ÷ cambio de cota de Amaluza (Celec diario). Solo días con |Δ| ≥ 0,3 m. Solo diaria
+    (la horaria con el complejo en 0 MW necesita alinear horas de Cenace y Celec: no se hace aquí)."""
+    H = _leer(F_CELEC_DIA, {}) or {}
+    kms, eta = par["k_molino_sopladora"], par["eficiencia_mazar"]
+    beta = float(par.get("beta_cuenca_intermedia", 0.46))   # revisor 29 nov: el del titular (0,4639)
+    ks = sorted(H)[-61:]; dias = {}
+    for k0, k in zip(ks, ks[1:]):
+        p, x = H[k0], H[k]
+        try:
+            dam = float(x["am"]) - float(p["am"])
+            kmz = 0.00981 * eta * max(20.0, float(x["c"]) - float(x["am"]))
+            suelta = float(x["maz"]) / kmz * 3600 / 1e6
+            molino = (float(x["mol"]) + float(x["sop"])) / kms * 3600 / 1e6
+            inter = beta * float(x["q"]) * 0.0864
+        except Exception:
+            continue
+        fila = {"am": x["am"], "d_am_m": round(dam, 3), "neto_hm3": round(suelta + inter - molino, 3)}
+        fila["area_hm3_m"] = round((suelta + inter - molino) / dam, 3) if abs(dam) >= 0.3 else None
+        dias[k] = fila
+    xs = sorted(v["area_hm3_m"] for k, v in dias.items() if k in ks[-14:] and v["area_hm3_m"] is not None and v["area_hm3_m"] > 0)   # negativos = la intermedia supuesta no cuadra (quedan en "dias")
+    with open(F_AMALUZA_AREA, "w", encoding="utf-8") as fo:
+        json.dump({"nota": "Líder de Mazar 29 nov: área implícita de Amaluza por balance diario de Celec (intermedia = 0,46 × caudal "
+                           "de Mazar). Para revisar el piso 1.971,3 m de parametros_modelo.json con ≥ 14 días. Solo registro. CONGELADO 2026-11-29.",
+                   "mediana_14d": xs[len(xs) // 2] if xs else None, "casos_14d": len(xs),
+                   "negativos_14d": sum(1 for k, v in dias.items() if k in ks[-14:] and (v["area_hm3_m"] or 0) < 0), "dias": dias},
+                  fo, ensure_ascii=False, separators=(",", ":"))
