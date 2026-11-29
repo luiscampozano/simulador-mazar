@@ -2,7 +2,7 @@
 # 16:12 todavía no estaba la de las 16:00), así que el reloj no dispara a minuto fijo: cada 5 min mira la última hora
 # publicada de la cota de Mazar y, apenas aparece una hora nueva, dispara "Robot del simulador y publicación". Si en una
 # hora no aparece nada nuevo, igual lo dispara una vez al minuto 55 (para actualizar Cenace/clima). Bucle de ~5 h 40 min
-# (repo público: minutos gratis); el cron solo lo reanima si se cae.
+# (repo público: minutos gratis); al terminar pide su propio relevo; el cron y el vigilante lo reaniman si se cae.
 name: Reloj del robot (cada hora)
 on:
   schedule:
@@ -53,10 +53,15 @@ jobs:
             [ "${n:-9}" -lt 2 ] || { echo "3D de $a: ya se disparó $n veces hoy"; return 0; }
             gh api -X POST "repos/${{ github.repository }}/actions/workflows/videos-diarios.yml/dispatches" -f ref=main && echo "videos disparados $(date -u +%H:%M) UTC (falta el 3D de $a)"
           }
-          fin=$(( $(date +%s) + 340*60 )); ultima_celec=$(python3 /tmp/ultima.py); hora_disparo=""; media_dist=""; hora_3d=""
+          fin=$(( $(date +%s) + 340*60 )); ultima_celec=$(python3 /tmp/ultima.py); hora_disparo=""; media_dist=""; hora_3d=""; relevo=0
           echo "Celec al empezar: $ultima_celec"
           while [ $(date +%s) -lt $fin ]; do
             sleep 300
+            # Luis 29 nov: faltando ~25 min pide su relevo (queda en cola por la concurrencia y arranca al terminar este).
+            # Para DETENER la cadena: deshabilitar el workflow (cancelar una corrida no basta si ya pidió su relevo).
+            if [ $relevo = 0 ] && [ $(( fin - $(date +%s) )) -lt 1500 ]; then
+              timeout 30 gh api -X POST "repos/${{ github.repository }}/actions/workflows/reloj-robot.yml/dispatches" -f ref=main && relevo=1 && echo "relevo pedido $(date -u +%H:%M) UTC" || echo "::warning::no se pudo pedir el relevo"
+            fi
             c=$(python3 /tmp/ultima.py); h=$(date -u +%Y%m%d%H); m=$((10#$(date -u +%M)))
             md="$h$(( m >= 30 ? 1 : 0 ))"; mm=$(( m % 30 ))
             if [ "$md" != "$media_dist" ] && [ $mm -ge 4 ]; then dist || true; media_dist=$md; fi
@@ -67,3 +72,5 @@ jobs:
               disparar "sin cota nueva esta hora; actualización igual" || true; hora_disparo=$h
             fi
           done
+          # Respaldo: si por algo no se pidió el relevo dentro del bucle, se pide al salir.
+          if [ $relevo = 0 ]; then timeout 30 gh api -X POST "repos/${{ github.repository }}/actions/workflows/reloj-robot.yml/dispatches" -f ref=main && echo "relevo pedido al salir" || echo "::warning::no se pudo pedir el relevo"; fi
