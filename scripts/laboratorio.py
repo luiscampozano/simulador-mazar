@@ -2693,6 +2693,28 @@ _cand_3nov("temporada_nino_ambos", c_temporada_nino_ambos, "El Niño costero: Pa
            "CONGELADO 2026-11-27.", origen="Claude 2026-11-27 (Luis: un candidato con el ajuste en ambos ríos)")
 
 
+def c_temporada_nino_paute_70(P, ctx, mod):
+    """Luis 29 nov 2026 (en sombra): El Niño de 2026 es más fuerte que los de 2015 y 2023 del backtest, así que la
+    sequía del Paute puede ser mayor que el −20 % de temporada_nino_paute. Caudal esperado de Mazar ×0,7 desde mañana
+    hasta el 28 feb 2027. CONGELADO 2026-11-29 (el factor no se reajusta)."""
+    sm = ctx.get("serieMazar")
+    if not sm: return None
+    fut = _dias_futuros(len(sm))
+    dentro = [k for k, d in enumerate(fut) if k >= 1 and d <= "2027-02-28"]
+    if not dentro: return None
+    sm2 = [round(v * 0.7, 4) if k in dentro else v for k, v in enumerate(sm)]
+    ctx["serieMazar"] = sm2
+    return P, ctx, {"serieMazar": sm2, "dias_temporada": len(dentro)}
+
+
+_cand_3nov("temporada_nino_paute_70", c_temporada_nino_paute_70, "El Niño costero: caudal de Mazar ×0,7 hasta feb",
+           "Variante más seca de temporada_nino_paute. Verificación 29 nov (paute_predicciones, nov): el caudal que predice "
+           "el titular sale 1,15× el real a 1 día (28 días), 1,45× a 3 (26) y 1,45× a 7 (22); son ~4 semanas, no días "
+           "independientes. Inamhi: lluvia de la Amazonía −20 a −40 %. Ojo: el 0,7 se eligió mirando noviembre (sesgo de "
+           "selección); solo cuentan los días desde el 30 nov. CONGELADO 2026-11-29.",
+           origen="Claude 2026-11-29 (Luis: probar en sombra un Niño más fuerte que 2015/2023 en el Paute)")
+
+
 # ---------- Luis 27 nov: "armalo en base a como ha operado el Cenace esta semana" ----------
 def _veces_filo(par, n):
     """Paute real (Celec, MW medio del día) ÷ lo que daría a filo de agua ese día (caudal de entrada de Mazar + cuenca
