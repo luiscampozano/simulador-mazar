@@ -803,6 +803,8 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     except Exception as e: log(f"Laboratorio: freno_rezago no se guardó: {e}")
     try: _registrar_amaluza_area(par, log)   # cerebro 29 nov: área implícita diaria de Amaluza (solo registro)
     except Exception as e: log(f"Laboratorio: amaluza_area no se guardó: {e}")
+    try: _registrar_hueco_piso(ts, d_tit, mod, log)   # cerebro 30 nov: Paute que el titular deja de generar en el piso de 2.115 m (solo registro)
+    except Exception as e: log(f"Laboratorio: hueco_al_piso no se guardó: {e}")
     reg = _leer(F_PRED, {"corridas": []})
     reg["corridas"] = [x for x in reg["corridas"] if x["ts"] != ts] + [
         {"ts": ts, "cota": datos["cota"], "tray": tray, "rasgos": _rasgos(P, ctx, mod, datos)}]
@@ -5539,3 +5541,173 @@ def _registrar_amaluza_area(par, log=print):
                    "mediana_14d": xs[len(xs) // 2] if xs else None, "casos_14d": len(xs),
                    "negativos_14d": sum(1 for k, v in dias.items() if k in ks[-14:] and (v["area_hm3_m"] or 0) < 0), "dias": dias},
                   fo, ensure_ascii=False, separators=(",", ":"))
+
+
+# ───────────── Ideas de los cerebros del 30 nov (auditor 30 nov; aprobación permanente de Luis, 7 nov) ─────────────
+_OR_C30 = "cerebro 2026-11-30"
+CONGELADO_C30 = "2026-11-30"
+
+
+def _planta_cenace_24h(ts, planta):
+    """MWh de una planta del Cenace (registro/generacion_hist.json) en las últimas 24 h, como _mazar_cenace_24h."""
+    ahora = _ts_dt(ts); hoy = ahora.date(); ayer = hoy - timedelta(days=1)
+    pl = (_leer_json_lab(F_GEN_HIST) or {}).get("plantas") or {}
+    conv = lambda s: [[x, {"Mazar": y.get(planta)}] for x, y in (s or []) if isinstance(y, dict)]
+    sh, sa = conv(pl.get(hoy.isoformat())), conv(pl.get(ayer.isoformat()))
+    h0 = ahora.hour + ahora.minute / 60.0
+    pts = [float(x) for x, y in sh if isinstance(x, (int, float)) and float(x) <= h0 + 1e-9 and isinstance(y.get("Mazar"), (int, float))]
+    hu = max(pts) if pts else 0.0
+    if hu < h0 - 2.0:
+        return None
+    e_hoy = _acum_mazar([p for p in sh if float(p[0]) <= hu + 1e-9], hu) if hu > 0 else 0.0
+    e24, eh = _acum_mazar(sa, 24.0), (_acum_mazar(sa, hu) if hu > 0 else 0.0)
+    if None in (e_hoy, e24, eh):
+        return None
+    return max(0.0, e_hoy + (e24 - eh))
+
+
+def _amaluza_hora(dt):
+    """Cota de Amaluza (Celec 24019, registro/amaluza_cota_horas.json) de la hora de dt o de la hora anterior; None si falta."""
+    am = _leer_json_lab(os.path.join("registro", "amaluza_cota_horas.json")) or {}
+    for h in (0, 1):
+        v = am.get((dt - timedelta(hours=h)).strftime("%Y-%m-%dT%H"))
+        if isinstance(v, (int, float)):
+            return float(v)
+    return None
+
+
+def c_cuota_mazar_24h_cerca_critica(P, ctx, mod):
+    """Investigador (Fable) 30 nov. Con la cota de la corrida bajo 2.117,5 m (a menos de 1,5 m de la zona crítica), los días 0 y 1
+    usan como MWh de Mazar la cuota de Mazar en el complejo Paute de las últimas 24 h (Cenace: Mazar ÷ (Mazar + Molino + Sopladora))
+    por el Paute (MW) del titular de cada día, en los dos sentidos. Corrección hacia arriba solo si Amaluza bajó más de 1 m en esas
+    24 h (horaria Celec): entonces la cuota no queda por debajo de la del titular. Del día 2 en adelante y fuera del tramo = titular.
+    Diferencia con mazar_cerca_critica (tope absoluto de MWh) y mazar_proporcion_amaluza_* (piso por nivel de Amaluza): usa la
+    cuota reciente y su tendencia, escalada con el Paute del titular. CONGELADO 2026-11-30."""
+    sin_cambio = (P, ctx, {"memoria": list(ctx.get("memoria") or []), "aplicado": False})
+    ts = mod.get("_ts"); qt = mod.get("_tit_qt15_media"); pa = mod.get("_tit_paute15_media"); k_mw = _kmz(ctx, mod)
+    if not ts or not qt or not pa or not k_mw or len(pa) < 2:
+        return None
+    if float(ctx["cota"]) >= _CERCA_UMBRAL:
+        return sin_cambio
+    e = {p: _planta_cenace_24h(ts, p) for p in ("Mazar", "Paute", "Sopladora")}
+    if any(v is None for v in e.values()) or sum(e.values()) <= 0:
+        return None
+    cuota = e["Mazar"] / sum(e.values())
+    a_now, a_24 = _amaluza_hora(_ts_dt(ts)), _amaluza_hora(_ts_dt(ts) - timedelta(hours=24))
+    baja_am = (a_24 - a_now) if (a_now is not None and a_24 is not None) else None
+    obj, det = {}, {}
+    for k in (0, 1):
+        if float(pa[k]) <= 0:
+            continue
+        c = cuota
+        if baja_am is not None and baja_am > 1.0:      # Amaluza se vació: Mazar suele soltar más, no se recorta
+            c = max(c, float(qt[k]) * k_mw / float(pa[k]))
+        obj[k] = c * float(pa[k]) * 24.0
+        det[str(k)] = round(c, 4)
+    igual_titular = all(abs(obj[k] - float(qt[k]) * k_mw * 24.0) < 0.5 for k in obj)   # revisor 30 nov
+    if not obj:
+        return sin_cambio
+    r = _fijar_mazar(ctx, mod, obj)
+    if not r:
+        return None
+    m, d = r
+    return P, ctx, {"memoria": m, "aplicado": not igual_titular, "cuota_24h": round(cuota, 4), "cuota_usada": det,
+                    "amaluza_baja_24h_m": None if baja_am is None else round(baja_am, 2), "mazar": d}
+
+
+_cand_3nov("cuota_mazar_24h_cerca_critica", c_cuota_mazar_24h_cerca_critica, "Cerca de la crítica: Mazar con su cuota de las últimas 24 h",
+           "Investigador 30 nov (error del 28–29 nov: −0,46 m y luego +0,36 a +0,45 m a 1 día): cerca de la zona crítica Mazar no sigue el "
+           "calendario sino el reparto con Amaluza. Con la cota bajo 2.117,5 m, los días 0 y 1 usan la cuota de Mazar en el complejo Paute "
+           "de las últimas 24 h (Cenace) × el Paute del titular, en los dos sentidos; si Amaluza bajó más de 1 m en esas 24 h, la cuota no "
+           "baja de la del titular. 27 nov: cuota 6,7 % → ~1.060 MWh el 28, no ~1.500. Se diferencia de reparto_reciente (retirado: "
+           "reparto de días anteriores en todo el horizonte) porque solo actúa cerca de la crítica, días 0–1, con la cuota de 24 h "
+           "del Cenace. Reparo del retador: cerca de 2.116 m la cota del titular baja ~40 % menos por MWh que el balance; corregir solo "
+           "el reparto puede volverlo optimista. Umbrales CONGELADOS 2026-11-30.", origen=_OR_C30)
+
+# reparto_amaluza_ayer (líder de Mazar 30 nov) AJUSTADO por el retador y Gemini Neon: el líder ajustó 17–29 nov (r −0,85) y mezclaba
+# Amaluza horaria de las 00:00 con coeficientes del cierre diario de Celec. Aquí: ajuste en los 20 días 10–29 nov (Celec diario:
+# reparto % del día = maz ÷ (maz+mol+sop) contra el cierre de Amaluza del día anterior): r −0,52, pendiente −0,71, 8,28 % en
+# 1.971,2 m; media 7,79 %. Usa SOLO el cierre de Celec de ayer (si aún no llegó, la corrida no se mide: no se mezcla la fuente).
+# Sesgo de selección: coeficientes elegidos mirando 10–29 nov; solo cuentan días desde el 1 dic. CONGELADO 2026-11-30.
+_REPARTO_A, _REPARTO_B, _REPARTO_REF, _REPARTO_MEDIA = 8.28, -0.71, 1971.2, 7.79
+_REPARTO_COTA_MAX = 2127.0   # tramo del ajuste (cierres de 2.116–2.127 m)
+
+
+def c_reparto_amaluza_20d(P, ctx, mod):
+    """Líder 30 nov, ajustado por el retador: día 0 = reparto % (8,28 − 0,71 × (Amaluza al cierre de ayer − 1.971,2), entre 5 y 11)
+    × Paute del titular × 24 h; día 1 = 7,79 % × Paute del titular. En los dos sentidos (vía memoria). Desde el día 2 = titular."""
+    ts = mod.get("_ts"); pa = mod.get("_tit_paute15_media")
+    if not ts or not pa or len(pa) < 2:
+        return None
+    if float(ctx["cota"]) >= _REPARTO_COTA_MAX:
+        return P, ctx, {"memoria": list(ctx.get("memoria") or []), "aplicado": False}
+    ayer = (_ts_dt(ts).date() - timedelta(days=1)).isoformat()
+    am = ((_leer_json_lab(F_CELEC_DIA) or {}).get(ayer) or {}).get("am")
+    if not isinstance(am, (int, float)):
+        return None
+    rep0 = min(11.0, max(5.0, _REPARTO_A + _REPARTO_B * (float(am) - _REPARTO_REF)))
+    obj = {0: rep0 / 100.0 * float(pa[0]) * 24.0, 1: _REPARTO_MEDIA / 100.0 * float(pa[1]) * 24.0}
+    r = _fijar_mazar(ctx, mod, obj)
+    if not r:
+        return None
+    m, d = r
+    return P, ctx, {"memoria": m, "aplicado": True, "amaluza_ayer": round(float(am), 2), "reparto_dia0": round(rep0, 2), "mazar": d}
+
+
+_cand_3nov("reparto_amaluza_20d", c_reparto_amaluza_20d, "Reparto de Mazar según el cierre de Amaluza de ayer (20 días)",
+           "Líder de Mazar 30 nov ('reparto_amaluza_ayer'), ajustado por los reparos del retador y de Gemini Neon: con el cierre de "
+           "Amaluza alto, Mazar pone menos del complejo y con Amaluza baja, más. Ajuste en 20 días (10–29 nov, Celec diario): r −0,52, "
+           "pendiente −0,71 puntos por metro, 8,28 % en 1.971,2 m (el líder citaba r −0,85 en 13 días). Día 0 con ese reparto, día 1 "
+           "con la media 7,79 %, sobre el Paute del titular. Solo con el cierre de Celec de ayer (sin mezclar la horaria). Gemini: "
+           "multiplicado por el Paute del titular el error de reparto fue 304 MWh (13 días): la ganancia esperada es incierta. Se "
+           "diferencia de mazar_proporcion_amaluza_* (piso de 22 % solo con Amaluza vacía). CONGELADO 2026-11-30; cuentan días desde el 1 dic.",
+           origen=_OR_C30)
+
+# Registro hueco_al_piso (líder de Mazar 30 nov): cuánto Paute deja de generar el titular cuando su trayectoria toca el piso de 2.115 m
+# (racionamiento implícito que no asigna a cortes, térmica ni importación). Primera corrida del día entre 05:00 y 07:59.
+F_HUECO_PISO = os.path.join(DIR, "hueco_al_piso.json")
+
+
+def _paute_cenace_dia(dia):
+    """Paute (Mazar + Molino + Sopladora) medio del día cerrado según Cenace (MW); None si el día no está completo (≥ 23 h)."""
+    s = ((_leer_json_lab(F_GEN_HIST) or {}).get("plantas") or {}).get(dia) or []
+    if not s:
+        return None
+    h, y = s[-1]
+    if not isinstance(h, (int, float)) or h < 23.0 or not isinstance(y, dict):
+        return None
+    try:
+        return round((float(y["Mazar"]) + float(y["Paute"]) + float(y["Sopladora"])) / float(h), 1)
+    except Exception:
+        return None
+
+
+def _registrar_hueco_piso(ts, d_tit, mod, log=print):
+    dt = _ts_dt(ts); dia = dt.date().isoformat()
+    reg = _leer(F_HUECO_PISO, {"dias": {}})
+    reg["nota"] = ("Líder de Mazar 30 nov, CONGELADO 2026-11-30: primera corrida del día entre 05:00 y 07:59. dia_toca = primer día "
+                   "con la cota del titular ≤ 2.115,01 m; hueco = Paute (MW) del titular el día anterior − media del Paute en los días "
+                   "con la cota ≤ 2.115,01 m (hasta 7 desde que toca; el día anterior puede llevar parte del piso si toca a mitad de día). paute_cenace = Paute medido (Mazar+Molino+Sopladora) al cerrar cada día. Solo registro.")
+    dias = reg.setdefault("dias", {})
+    pa = mod.get("_tit_paute15_media") or []
+    if 5 <= dt.hour < 8 and dia not in dias and pa:
+        cot = [float(x["cota"]) for x in d_tit]
+        k = next((i for i, c in enumerate(cot) if c <= 2115.01), None)
+        fila = {"ts": ts, "dia_toca": k, "paute_titular": [round(float(v), 1) for v in pa[:15]]}
+        if k is not None and 1 <= k < len(pa):   # revisor 30 nov: solo los días (hasta 7) en que la trayectoria sigue en el piso
+            piso = [float(pa[i]) for i in range(k, min(k + 7, len(pa), len(cot))) if cot[i] <= 2115.01] or [float(pa[k])]
+            fila["dias_en_piso"] = len(piso)
+            fila.update({"paute_antes_mw": round(float(pa[k - 1]), 1), "paute_piso_mw": round(sum(piso) / len(piso), 1),
+                         "hueco_mw": round(float(pa[k - 1]) - sum(piso) / len(piso), 1)})
+        dias[dia] = fila
+    med = reg.setdefault("paute_cenace", {})
+    for n in range(1, 4):
+        d = (dt.date() - timedelta(days=n)).isoformat()
+        if d not in med:
+            v = _paute_cenace_dia(d)
+            if v is not None:
+                med[d] = v
+    lim = (dt.date() - timedelta(days=120)).isoformat()
+    reg["dias"] = {k: v for k, v in dias.items() if k >= lim}
+    reg["paute_cenace"] = {k: v for k, v in med.items() if k >= lim}
+    _escribir(F_HUECO_PISO, reg)
