@@ -805,6 +805,8 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     except Exception as e: log(f"Laboratorio: amaluza_area no se guardó: {e}")
     try: _registrar_hueco_piso(ts, d_tit, mod, log)   # cerebro 30 nov: Paute que el titular deja de generar en el piso de 2.115 m (solo registro)
     except Exception as e: log(f"Laboratorio: hueco_al_piso no se guardó: {e}")
+    try: _registrar_operacion_bajo_2116(ts, log)   # cerebro 1 dic: ficha de operación bajo 2.116 m (solo registro)
+    except Exception as e: log(f"Laboratorio: operacion_bajo_2116 no se guardó: {e}")
     reg = _leer(F_PRED, {"corridas": []})
     reg["corridas"] = [x for x in reg["corridas"] if x["ts"] != ts] + [
         {"ts": ts, "cota": datos["cota"], "tray": tray, "rasgos": _rasgos(P, ctx, mod, datos)}]
@@ -5711,3 +5713,106 @@ def _registrar_hueco_piso(ts, d_tit, mod, log=print):
     reg["dias"] = {k: v for k, v in dias.items() if k >= lim}
     reg["paute_cenace"] = {k: v for k, v in med.items() if k >= lim}
     _escribir(F_HUECO_PISO, reg)
+
+
+# ───────────── Ideas de los cerebros del 1 dic (auditor 1 dic; aprobación permanente de Luis, 7 nov) ─────────────
+_OR_C1D = "cerebro 2026-12-01"
+
+
+def c_reparto_amaluza_coca_dia2(P, ctx, mod):
+    """Líder de Mazar 1 dic ('reparto_amaluza_coca_dia2'), AJUSTADO por el reparo de Gemini Neon: patron_hist_coca_dia2 NO actúa
+    solo desde el día 2 (su pieza patron_historico cambia el patrón semanal deltaDia desde el día 0). Versión 'días distintos' de
+    verdad: reparto_amaluza_20d en los días 0–1 + río Coca real solo desde el día 2 (_coca_real_desde_dia2, que no toca los días
+    0–1). A 1 día es igual a reparto_amaluza_20d; la diferencia se mide a 2–14 días."""
+    return _combinar(P, ctx, mod, c_reparto_amaluza_20d, _coca_real_desde_dia2)
+
+
+def c_reparto_amaluza_patron_coca_dia2(P, ctx, mod):
+    """Líder de Mazar 1 dic, versión literal: patron_hist_coca_dia2 completo + reparto_amaluza_20d. Ojo (Gemini Neon): en los días
+    0–1 se pisan: el patrón histórico cambia el Paute de esos días y la corrección del reparto se calcula contra el turbinado
+    del titular, no contra el del patrón; el MWh de Mazar de los días 0–1 queda cerca del reparto pero no exacto."""
+    return _combinar(P, ctx, mod, c_patron_historico, _coca_real_desde_dia2, c_reparto_amaluza_20d)
+
+
+_cand_3nov("reparto_amaluza_coca_dia2", c_reparto_amaluza_coca_dia2, "Reparto de Amaluza en los días 0–1 + río Coca real desde el día 2",
+           "Líder de Mazar 1 dic: unir reparto_amaluza_20d (días 0–1) con la pieza de patron_hist_coca_dia2 que actúa desde el día 2; "
+           "esperaba +12 % a 1 día y +15 % a 7. Ajustado por Gemini Neon: la ganancia de patron_hist_coca_dia2 a 1 día viene de "
+           "patron_historico, que actúa desde el día 0, así que la unión 'en días distintos' es reparto_amaluza_20d + río Coca real "
+           "desde el día 2 (sin el patrón). Reparo del retador (Fable): con la cota en el piso de 2.115 m el marcador está censurado y "
+           "puede empatar por construcción. Cuentan días desde el 1 dic.", origen=_OR_C1D)
+_cand_3nov("reparto_amaluza_patron_coca_dia2", c_reparto_amaluza_patron_coca_dia2, "Patrón histórico + río Coca desde el día 2 + reparto de Amaluza (días 0–1)",
+           "Líder de Mazar 1 dic, versión literal de 'reparto_amaluza_coca_dia2': patron_hist_coca_dia2 completo y encima el reparto "
+           "de Amaluza en los días 0–1. Reparo de Gemini Neon: las dos piezas tocan los días 0–1 (el patrón cambia el Paute; el "
+           "reparto corrige contra el turbinado del titular), por eso se mide aparte de la versión 'días distintos'. Cuentan días "
+           "desde el 1 dic. Revisor 1 dic: patron_historico solo está retirado; esta versión mide si la combinación lo rescata.", origen=_OR_C1D)
+
+
+# Registro operacion_bajo_2116 (líder de Mazar 1 dic): ficha de 'operación cerca de la crítica' con casos propios. Cada día
+# CERRADO con la cota bajo 2.116 m (cierre de Celec o mínimo horario) guarda: cierre y mínimo horario (con su hora), MWh de
+# Mazar y horas de bloque (Cenace), reparto % del complejo y cierre de Amaluza (Celec diario), caudal de entrada de 00–05 h
+# (Celec horario). Solo registro. Umbrales CONGELADOS 2026-12-01: bloque = ≥ 90 MW medios en el tramo; turbinando = ≥ 5 MW.
+F_OP_BAJO_2116 = os.path.join(DIR, "operacion_bajo_2116.json")
+_OP_BLOQUE_MW, _OP_TURB_MW = 90.0, 5.0
+
+
+def _horas_mazar_cenace(serie):
+    """Horas con Mazar ≥ 90 MW y ≥ 5 MW medios, por tramos entre puntos consecutivos del Cenace acumulado (tramos ≤ 1,5 h)."""
+    pts = sorted((float(x), float(y["Mazar"])) for x, y in (serie or [])
+                 if isinstance(x, (int, float)) and isinstance(y, dict) and isinstance(y.get("Mazar"), (int, float)))
+    bloque = turb = cubierto = 0.0
+    prev = (0.0, 0.0)
+    for h, v in pts:
+        dh = h - prev[0]
+        if 0 < dh <= 1.5:
+            mw = (v - prev[1]) / dh
+            cubierto += dh
+            if mw >= _OP_BLOQUE_MW: bloque += dh
+            if mw >= _OP_TURB_MW: turb += dh
+        prev = (h, v)
+    return round(bloque, 1), round(turb, 1), round(cubierto, 1)
+
+
+def _registrar_operacion_bajo_2116(ts, log=print):
+    dt = _ts_dt(ts)
+    reg = _leer(F_OP_BAJO_2116, {"dias": {}})
+    reg["nota"] = ("Líder de Mazar 1 dic, CONGELADO 2026-12-01: días cerrados con la cota bajo 2.116 m (cierre Celec o mínimo horario). "
+                   "minimo_horario = mínimo de la cota horaria de Celec y su hora; mazar_mwh_cenace = Cenace acumulado del día; "
+                   "horas_bloque = horas con Mazar ≥ 90 MW medios; horas_turbinando ≥ 5 MW; reparto_pct = Mazar ÷ (Mazar + Molino + "
+                   "Sopladora) del Celec diario; amaluza_cierre = Celec diario; caudal_00_05 = media del caudal horario de Celec de 00 a 05 h. "
+                   "Horas en null si el Cenace del día cubre < 20 h; los huecos del Cenace cuentan como 'no turbina' (ver horas_cenace_cubiertas). "
+                   "Se reintenta hasta 3 días si el Cenace del día aún no estaba completo. Solo registro.")
+    dias = reg.setdefault("dias", {})
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    cot_h = _leer_json_lab(os.path.join("registro", "mazar_cota_horas.json")) or {}
+    q_h = _leer_json_lab(os.path.join("registro", "mazar_q_horas.json")) or {}
+    gen = (_leer_json_lab(F_GEN_HIST) or {}).get("plantas") or {}
+    for n in range(1, 4):
+        d = (dt.date() - timedelta(days=n)).isoformat()
+        if (d in dias and dias[d].get("mazar_mwh_cenace") is not None) or not isinstance(cel.get(d), dict):   # revisor: reintenta 3 días si el Cenace faltaba
+            continue
+        x = cel[d]
+        horas = {k[11:13]: float(v) for k, v in cot_h.items() if k[:10] == d and isinstance(v, (int, float))}
+        if len(horas) < 20:
+            continue
+        hmin = min(horas, key=lambda k: horas[k])
+        cierre = x.get("c")
+        if not ((isinstance(cierre, (int, float)) and cierre < 2116.0) or horas[hmin] < 2116.0):
+            continue
+        serie = gen.get(d) or []
+        ult = max([float(p[0]) for p in serie if isinstance(p[0], (int, float))] or [0.0])
+        mwh = _acum_mazar(serie, 24.0) if ult >= 23.4 else None   # revisor: _acum_mazar tolera solo 0,6 h al final
+        bl, tu, cub = _horas_mazar_cenace(serie) if ult >= 23.4 else (None, None, None)
+        if cub is not None and cub < 20.0:   # Cenace con huecos (p. ej. 30 nov, Actions trabado): horas no confiables
+            bl = tu = None
+        try:
+            rep = round(100.0 * float(x["maz"]) / (float(x["maz"]) + float(x["mol"]) + float(x["sop"])), 2)
+        except Exception:
+            rep = None
+        qn = [float(q_h[f"{d}T{h:02d}"]) for h in range(0, 6) if isinstance(q_h.get(f"{d}T{h:02d}"), (int, float))]
+        dias[d] = {"cierre_celec": cierre, "minimo_horario": round(horas[hmin], 3), "hora_minimo": hmin,
+                   "mazar_mwh_cenace": None if mwh is None else round(mwh, 1), "mazar_mwh_celec": x.get("maz"),
+                   "horas_bloque": bl, "horas_turbinando": tu, "horas_cenace_cubiertas": cub, "reparto_pct": rep,
+                   "amaluza_cierre": x.get("am"), "caudal_00_05": round(sum(qn) / len(qn), 1) if len(qn) >= 4 else None,
+                   "caudal_dia_celec": x.get("q"), "registrado": ts}
+        log(f"Laboratorio: operacion_bajo_2116 {d}: cierre {cierre}, mínimo {horas[hmin]:.2f} a las {hmin} h")
+    _escribir(F_OP_BAJO_2116, reg)
