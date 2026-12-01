@@ -1,0 +1,21 @@
+name: Prueba de máquina (temporal)
+# Temporal (Luis, 30 nov): ¿GitHub asigna máquina si se pide otra fila distinta de ubuntu-latest?
+on: workflow_dispatch
+permissions: {}
+jobs:
+  u22:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 3
+    steps: [{run: "echo hola ubuntu-22.04"}]
+  u24:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps: [{run: "echo hola ubuntu-24.04"}]
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 3
+    steps: [{run: "echo hola arm"}]
+  latest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps: [{run: "echo hola latest"}]
