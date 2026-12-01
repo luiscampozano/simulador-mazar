@@ -1,0 +1,35 @@
+{
+ "dias": {
+  "2026-11-30": {
+   "cierre_celec": 2115.513,
+   "minimo_horario": 2115.45,
+   "hora_minimo": "23",
+   "mazar_mwh_cenace": null,
+   "mazar_mwh_celec": 1266.0,
+   "horas_bloque": null,
+   "horas_turbinando": null,
+   "horas_cenace_cubiertas": null,
+   "reparto_pct": 7.81,
+   "amaluza_cierre": 1972.156,
+   "caudal_00_05": 27.7,
+   "caudal_dia_celec": 26.35,
+   "registrado": "2026-12-01T15:00-05:00"
+  },
+  "2026-11-29": {
+   "cierre_celec": 2115.972,
+   "minimo_horario": 2115.91,
+   "hora_minimo": "22",
+   "mazar_mwh_cenace": 1332.0,
+   "mazar_mwh_celec": 1340.7,
+   "horas_bloque": 9.0,
+   "horas_turbinando": 15.0,
+   "horas_cenace_cubiertas": 21.5,
+   "reparto_pct": 10.99,
+   "amaluza_cierre": 1972.354,
+   "caudal_00_05": 26.6,
+   "caudal_dia_celec": 21.14,
+   "registrado": "2026-12-01T15:00-05:00"
+  }
+ },
+ "nota": "Líder de Mazar 1 dic, CONGELADO 2026-12-01: días cerrados con la cota bajo 2.116 m (cierre Celec o mínimo horario). minimo_horario = mínimo de la cota horaria de Celec y su hora; mazar_mwh_cenace = Cenace acumulado del día; horas_bloque = horas con Mazar ≥ 90 MW medios; horas_turbinando ≥ 5 MW; reparto_pct = Mazar ÷ (Mazar + Molino + Sopladora) del Celec diario; amaluza_cierre = Celec diario; caudal_00_05 = media del caudal horario de Celec de 00 a 05 h. Horas en null si el Cenace del día cubre < 20 h; los huecos del Cenace cuentan como 'no turbina' (ver horas_cenace_cubiertas). Se reintenta hasta 3 días si el Cenace del día aún no estaba completo. Solo registro."
+}
