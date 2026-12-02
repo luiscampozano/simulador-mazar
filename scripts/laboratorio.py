@@ -807,6 +807,8 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     except Exception as e: log(f"Laboratorio: hueco_al_piso no se guardó: {e}")
     try: _registrar_operacion_bajo_2116(ts, log)   # cerebro 1 dic: ficha de operación bajo 2.116 m (solo registro)
     except Exception as e: log(f"Laboratorio: operacion_bajo_2116 no se guardó: {e}")
+    try: _registrar_desglose_real(ts, log)   # cerebro 2 dic: desglose del titular a 1/3/7 días vs lo medido (solo registro)
+    except Exception as e: log(f"Laboratorio: desglose_vs_real no se guardó: {e}")
     reg = _leer(F_PRED, {"corridas": []})
     reg["corridas"] = [x for x in reg["corridas"] if x["ts"] != ts] + [
         {"ts": ts, "cota": datos["cota"], "tray": tray, "rasgos": _rasgos(P, ctx, mod, datos)}]
@@ -5816,3 +5818,196 @@ def _registrar_operacion_bajo_2116(ts, log=print):
                    "caudal_dia_celec": x.get("q"), "registrado": ts}
         log(f"Laboratorio: operacion_bajo_2116 {d}: cierre {cierre}, mínimo {horas[hmin]:.2f} a las {hmin} h")
     _escribir(F_OP_BAJO_2116, reg)
+
+
+# ───────────── Ideas de los cerebros del 2 dic y lección del comité (auditor 2 dic; aprobación permanente de Luis, 7 nov) ─────────────
+_OR_C2D = "cerebro 2026-12-02"
+_PISO_COMPLEJO_MW = 367.0   # mínimo medido del complejo Paute en 21 días (27 nov, con cortes); el líder pedía 480 (mediana de descansos)
+
+
+def c_piso_complejo_paute(P, ctx, mod):
+    """Líder de Mazar 2 dic ('piso_complejo_paute'), AJUSTADO por el reparo del retador (el piso de 480 MW salió de 21 días con
+    Coca Codo en 612–873 MW: la muestra no tiene el caso que quiere corregir). En los días 1–14 en que el Paute medio del titular
+    baja de 367 MW (el mínimo MEDIDO del complejo en esos 21 días, no la mediana de los descansos), Mazar turbina al menos su
+    cuota media (7,79 %, la de reparto_amaluza_20d) de ese piso: 0,0779 × 367 × 24 ≈ 686 MWh. Solo sube el turbinado de Mazar
+    (nunca lo baja); los demás días = titular. CONGELADO 2026-12-02."""
+    pa = mod.get("_tit_paute15_media"); qt = mod.get("_tit_qt15_media"); k_mw = _kmz(ctx, mod)
+    if not pa or not qt or not k_mw:
+        return None
+    piso_mwh = _REPARTO_MEDIA / 100.0 * _PISO_COMPLEJO_MW * 24.0
+    obj = {}
+    for k in range(1, min(15, len(pa), len(qt))):
+        if float(pa[k]) < _PISO_COMPLEJO_MW and float(qt[k]) * k_mw * 24.0 < piso_mwh:
+            obj[k] = piso_mwh
+    if not obj:
+        return P, ctx, {"memoria": list(ctx.get("memoria") or []), "aplicado": False}
+    r = _fijar_mazar(ctx, mod, obj)
+    if not r:
+        return None
+    m, d = r
+    return P, ctx, {"memoria": m, "aplicado": True, "dias_con_piso": sorted(obj), "mazar": d}
+
+
+def c_filo_coca_subida_medida(P, ctx, mod):
+    """Líder de Mazar 2 dic ('filo_coca_subida_medida'): cenace_filo_semana + coca_subida_medida, sin otras piezas. Ojo: el líder
+    pedía el filo solo en los días 0–1, pero el motor aplica pauteFilo en todo el horizonte (como en cenace_filo_semana); en los
+    días en que el titular ya deja al Paute bajo el tope (5–10 dic) el filo no cambia nada. Estricta: si el filo no corre
+    (Celec de ayer sin llegar), no se mide. Reparo del retador: las dos piezas se eligieron mirando el marcador (3–4 días)."""
+    return _combinar(P, ctx, mod, c_coca_subida_medida, c_cenace_filo_semana)
+
+
+def _errores_1d_por_dia(mod, n=2, min_casos=12):
+    """Error medio a 1 día (predicho − real, m) de los últimos n días-objetivo YA CERRADOS (anteriores al día de la corrida),
+    con ≥ min_casos verificaciones cada uno (registro/verificacion.json). Sin datos del futuro."""
+    ver = _leer_json_lab(os.path.join("registro", "verificacion.json"))
+    ts = mod.get("_ts")
+    if not isinstance(ver, list) or not ts:
+        return []
+    hoy = str(ts)[:10]; ahora = str(ts)[:16]
+    por = {}
+    for x in ver:
+        try:
+            if int(x["h"]) != 1 or not isinstance(x.get("err"), (int, float)): continue
+            o = str(x["obj_ts"])
+            if o[:16] > ahora or o[:10] >= hoy: continue
+            por.setdefault(o[:10], []).append(float(x["err"]))
+        except Exception:
+            continue
+    dias = [d for d in sorted(por) if len(por[d]) >= min_casos][-n:]
+    return [(d, sum(por[d]) / len(por[d])) for d in dias]
+
+
+def c_memoria_signo_alterno(P, ctx, mod):
+    """leccion_20261201_6 (comité 1 dic, problema mazar_sesgo_error; espera +3 % a 1 día): el error a 1 día cambia de signo entre
+    días seguidos (−0,96, −0,46 y +0,36 a +0,45 m del 27 al 29 nov) y un sesgo fijo no lo corrige. La memoria de 48 h arrastra el
+    error del régimen anterior. Si anteayer y ayer (días cerrados seguidos) tienen error medio a 1 día de signo contrario y ambos
+    ≥ 0,15 m (cambio de régimen), la memoria no actúa en los días 0 y 1 y ese caudal se devuelve en los días 2–3
+    (c_memoria_desde_dia3); si no, igual al titular. CONGELADO 2026-12-02."""
+    mem = list(ctx.get("memoria") or [])
+    e = _errores_1d_por_dia(mod)
+    if len(e) < 2:
+        return None
+    (d1, e1), (d2, e2) = e
+    hoy = datetime.fromisoformat(str(mod.get("_ts"))[:10]).date()
+    if d2 != (hoy - timedelta(days=1)).isoformat() or d1 != (hoy - timedelta(days=2)).isoformat():
+        return None   # revisor 2 dic: solo anteayer y ayer seguidos; si falta uno, no se mide
+    alterna = e1 * e2 < 0 and abs(e1) >= 0.15 and abs(e2) >= 0.15
+    info = {d1: round(e1, 2), d2: round(e2, 2)}
+    if not alterna or not mem:
+        return P, ctx, {"memoria": mem, "aplicado": False, "errores_1d": info}
+    r = c_memoria_desde_dia3(P, ctx, mod)   # revisor 2 dic: el caudal quitado en los días 0–1 se devuelve en los días 2–3
+    if not r:
+        return None
+    P, ctx, c = r
+    return P, ctx, {**c, "aplicado": True, "errores_1d": info}
+
+
+_cand_3nov("piso_complejo_paute", c_piso_complejo_paute, "Piso del complejo Paute (367 MW medidos) para el turbinado de Mazar",
+           "Líder de Mazar 2 dic (espera +25 % a 7 días; aquí se espera +8 % a 7 días): el titular supone el complejo Paute en 0–127 MW "
+           "del 5 al 10 dic y Mazar en 0 MWh ocho días, algo que no pasó en 21 días (mínimo medido 367 MW, 27 nov con cortes). "
+           "AJUSTADO por el retador (Fable): el piso de 480 MW salía de días con Coca Codo en 612–873 MW; se usa el mínimo medido "
+           "(367 MW) y solo se sube el turbinado de Mazar a su cuota media 7,79 % de ese piso (≈ 686 MWh/día) en los días 1–14 en "
+           "que el titular deja al Paute por debajo. Molino tiene que pasar los ríos intermedios. CONGELADO 2026-12-02.", origen=_OR_C2D)
+_cand_3nov("filo_coca_subida_medida", c_filo_coca_subida_medida, "Paute a filo de agua (Cenace) + Coca solo con la subida medida",
+           "Líder de Mazar 2 dic (espera +12 % a 1 día y +50 % a 7; aquí se espera +5 % a 1 día): cenace_filo_semana (mediana de 5 "
+           "días de Paute real ÷ filo de agua) junto a coca_subida_medida (el Coca sube solo lo que llegó de verdad en corridas "
+           "verificadas). Reparos del retador (Fable): las dos piezas se eligieron mirando el marcador con 3–4 días medidos, y cuando "
+           "el filo no actúa el combo no corre (estricto). El motor aplica el filo en todo el horizonte, no solo en los días 0–1.",
+           origen=_OR_C2D)
+_cand_3nov("memoria_signo_alterno", c_memoria_signo_alterno, "Sin memoria en los días 0–1 cuando el error de ayer cambió de signo",
+           "leccion_20261201_6 (lección del comité 1 dic, problema mazar_sesgo_error; espera +3 % a 1 día): el error a 1 día cambia de "
+           "signo entre días seguidos y un sesgo fijo no lo corrige (media diaria en registro/verificacion.json: 27 nov −0,56, 28 nov "
+           "−0,81, 29 nov +0,18 m; el comité citaba −0,96, −0,46 y +0,36 a +0,45 de corridas sueltas). Si anteayer y ayer tienen error "
+           "medio a 1 día de signo contrario y ≥ 0,15 m, la memoria de 48 h no actúa en los días 0–1 y ese caudal se devuelve en los días "
+           "2–3 (como memoria_desde_dia3, retirado: aquí solo en cambios de régimen); si no, = titular. Del 15 al 30 nov se habría "
+           "activado 3 veces (22, 28 y 30 nov). Distinto de sin_memoria (siempre) y memoria_mitad (siempre a la mitad). "
+           "CONGELADO 2026-12-02.", origen="comité 2026-12-01 (leccion_20261201_6)")
+
+# Registro desglose_vs_real (líder de Mazar 2 dic): lo que el titular supuso a 1, 3 y 7 días en la corrida de 05–07 h
+# (laboratorio/desglose_7d.json, que ya guarda los días 0–7 desde el 14 nov) junto a lo que después midieron Celec, Cenace y el
+# balance diario. Para repartir el sesgo de +1,8 m a 7 días entre piezas (Paute, Coca, otras, caudal, Mazar). Solo registro.
+F_DESGLOSE_REAL = os.path.join(DIR, "desglose_vs_real.json")
+
+
+def _registrar_desglose_real(ts, log=print):
+    hoy = str(ts)[:10]
+    des = _leer(F_DESGLOSE, {}) or {}
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    bal = _leer(os.path.join("registro", "balance_diario.json"), {}) or {}
+    reg = _leer(F_DESGLOSE_REAL, {"casos": {}})
+    reg["nota"] = ("Líder de Mazar 2 dic (registro desglose_vs_real): por cada corrida de 05–07 h (desglose_7d.json) y plazo 1, 3 y 7 "
+                   "días, lo supuesto por el titular (modelo) y lo medido (real) del día objetivo ya cerrado. La cota del modelo es la del inicio del "
+                   "día objetivo (~05 h): compárese con cota_00h (cierre de Celec del día anterior, ~00 h); cota_cierre = ~24 h. Paute = "
+                   "(Mazar+Molino+Sopladora)/24 y MWh de Mazar (Celec diario), caudal de entrada (Celec), Coca Codo (ccs_rendimiento), "
+                   "otras hidro ≈ hidro del balance − Paute − Coca Codo (aprox.: el 'otras' del modelo incluye más) y generación total del "
+                   "balance. El modelo es el valor al inicio del día (paso de 6 h). Solo registro.")
+    casos = reg.setdefault("casos", {})
+    for d, x in des.items():
+        for f in (x.get("dias") or []):
+            k = f.get("dia")
+            if k not in (1, 3, 7): continue
+            obj = f.get("fecha") or (datetime.fromisoformat(d) + timedelta(days=k)).date().isoformat()
+            clave = f"{d}+{k}"
+            viejo = casos.get(clave)
+            if viejo and None not in (viejo.get("real") or {}).values(): continue   # revisor 2 dic: se rellenan los null
+            if obj >= hoy or not isinstance(cel.get(obj), dict): continue
+            c = cel[obj]
+            antes = cel.get((datetime.fromisoformat(obj) - timedelta(days=1)).date().isoformat()) or {}
+            try:
+                paute = (float(c["maz"]) + float(c["mol"]) + float(c["sop"])) / 24.0
+            except Exception:
+                continue
+            coca = _coca_real_mw(obj)
+            b = bal.get(obj) or {}
+            otras = round(float(b["hidro"]) - paute - coca, 1) if isinstance(b.get("hidro"), (int, float)) and coca is not None else None
+            casos[clave] = {"corrida": x.get("ts"), "plazo": k, "objetivo": obj,
+                            "modelo": {"cota": f.get("cota"), "paute_mw": f.get("paute_mw"), "mazar_mwh": f.get("mazar_mwh_aprox"),
+                                       "q_entrada": f.get("q_entrada_m3s"), "coca_mw": f.get("coca_mw_aprox"),
+                                       "otras_mw": f.get("otras_mw_aprox"), "demanda_mw": x.get("demanda_mw")},
+                            "real": {"cota_00h": antes.get("c"), "cota_cierre": c.get("c"), "paute_mw": round(paute, 1), "mazar_mwh": c.get("maz"), "q_entrada": c.get("q"),
+                                     "coca_mw": coca, "otras_hidro_mw_aprox": otras,
+                                     "generacion_total_mw": b.get("total")}}
+    lim = (datetime.fromisoformat(hoy) - timedelta(days=120)).date().isoformat()
+    reg["casos"] = {k: v for k, v in sorted(casos.items()) if v.get("objetivo", "") >= lim}
+    _escribir(F_DESGLOSE_REAL, reg)
+
+
+# ───────────── Segundo auditor (Gemini) 1 y 2 dic, revisados por el Claude independiente (auditor 2 dic) ─────────────
+def c_memoria_25(P, ctx, mod):
+    """Pieza: la memoria de 48 h al 25 % (como c_memoria_mitad con 0,25)."""
+    mem = ctx.get("memoria")
+    if not mem:
+        return None
+    nueva = [round(float(x) * 0.25, 2) for x in mem]
+    ctx["memoria"] = nueva
+    return P, ctx, {"memoria": nueva}
+
+
+def c_memoria_desde_dia3_coca_dia2(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_memoria_desde_dia3, _coca_real_desde_dia2)
+
+
+def c_memoria_25_coca_dia2(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_memoria_25, _coca_real_desde_dia2)
+
+
+def c_sin_mem_sin_auto_coca_dia2(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_sin_memoria, c_sin_autoajuste, _coca_real_desde_dia2)
+
+
+_cand_3nov("memoria_desde_dia3_coca_dia2", c_memoria_desde_dia3_coca_dia2, "Memoria desde el día 3 + río Coca real desde el día 2",
+           "Gemini 1 dic: la memoria no actúa los días 0–1 y se devuelve en los días 2–3 (memoria_desde_dia3, RETIRADO el 14 nov con "
+           "−0,6 % a 1 día), más el río Coca real desde el día 2. A 1 día es igual a sin_memoria (+9,7 %, 0,433 vs 0,480 m, 138 casos; "
+           "Gemini decía +10 %), así que no puede pasar del +9,7 % a 1 día; lo nuevo se mide a 2–3 días, donde se devuelve el caudal y "
+           "la regla no deja empeorar. Revisor (Claude independiente): APROBADO CON CAMBIOS (armado con _combinar, cifras corregidas).",
+           origen="Gemini 2026-12-01")
+_cand_3nov("memoria_25_coca_dia2", c_memoria_25_coca_dia2, "Memoria al 25 % + río Coca real desde el día 2",
+           "Gemini 1 dic: la fuerza intermedia entre sin_memoria (+9,7 % a 1 día pero −26 % a 3 días: 0,988 vs 0,782 m) y "
+           "memoria_mitad_coca_dia2 (memoria a la mitad: +5,4 % a 1 día). Lo esperable es ~+7 % a 1 día: es poco probable que llegue "
+           "al 10 %. Revisor: APROBADO CON CAMBIOS (pieza c_memoria_25 + _combinar).", origen="Gemini 2026-12-01")
+_cand_3nov("sin_mem_sin_auto_coca_dia2", c_sin_mem_sin_auto_coca_dia2, "Sin memoria ni autoajuste + río Coca real desde el día 2",
+           "Gemini 2 dic: sin memoria (+9,7 % a 1 día, error medio 0,433 vs 0,480 m) y sin autoajuste (mediana 0,362 vs 0,380 m, pero "
+           "error medio −1,8 % a 1 día y −2,8 % a 14) con el Coca real desde el día 2. El autoajuste solo actúa cuando Mazar baja "
+           "(robot.py: multiplica dq < 0), así que mientras Mazar suba mide igual que fresca_lunes_coca2. Revisor: APROBADO CON CAMBIOS "
+           "(armado con _combinar, cifras corregidas con el marcador). La regla de reemplazo usa el error medio, no la mediana.",
+           origen="Gemini 2026-12-02")
