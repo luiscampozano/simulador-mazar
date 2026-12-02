@@ -673,6 +673,50 @@ def c_memoria_mitad_y_sesgo50_largo(P, ctx, mod):
 CANDIDATOS["memoria_mitad_y_sesgo50_largo"] = {"f": c_memoria_mitad_y_sesgo50_largo, "promocion": "luis", "origen": "Gemini 2026-11-04", "nombre": "Media memoria + mitad de sesgo desde día 2", "hipotesis": "Reducir la memoria a la mitad en todos los plazos y quitar la mitad del sesgo por plazo únicamente desde el día 2 disminuye el rezago a 1 día sin sobrecorregir mañana y corrige el pesimismo de 3 a 14 días."}
 
 
+def c_memoria_desde_dia3_coca_dia2(P, ctx, mod):
+    mem = ctx.get("memoria")
+    a = ctx.get("serieCoca")
+    b = mod.get("serieCocaRio")
+    if not isinstance(mem, list) or not mem or not a or not b:
+        return None
+    L = len(mem)
+    full = [float(mem[min(i, L - 1)] or 0.0) for i in range(max(L, 5))]
+    quitado = full[0] + full[1]
+    full[0] = full[1] = 0.0
+    full[2] += quitado / 2.0
+    full[3] += quitado / 2.0
+    nueva_mem = [round(x, 2) for x in full]
+    n = min(len(a), len(b))
+    if n < 3:
+        return None
+    nueva_coca = [a[0], a[1], round((float(a[2]) + float(b[2])) / 2.0, 4)] + [float(b[i]) for i in range(3, n)]
+    ctx["memoria"] = nueva_mem
+    ctx["serieCoca"] = nueva_coca
+    return P, ctx, {"memoria": nueva_mem, "serieCoca": nueva_coca}
+
+
+CANDIDATOS["memoria_desde_dia3_coca_dia2"] = {"f": c_memoria_desde_dia3_coca_dia2, "promocion": "luis", "origen": "Gemini 2026-12-01", "nombre": "Memoria desde día 3 + Coca real desde día 2", "hipotesis": "Quitar la memoria de 48 h en los días 0 y 1 (devolviéndola en los días 2 y 3) y empalmar el pronóstico del río Coca real desde el día 2 obtiene el +10 % de ganancia a 1 día de sin_memoria sin empeorar a 3–14 días."}
+
+
+def c_memoria_25_coca_dia2(P, ctx, mod):
+    mem = ctx.get("memoria")
+    a = ctx.get("serieCoca")
+    b = mod.get("serieCocaRio")
+    if not isinstance(mem, list) or not mem or not a or not b:
+        return None
+    nueva_mem = [round(float(x or 0.0) * 0.25, 2) for x in mem]
+    n = min(len(a), len(b))
+    if n < 3:
+        return None
+    nueva_coca = [a[0], a[1], round((float(a[2]) + float(b[2])) / 2.0, 4)] + [float(b[i]) for i in range(3, n)]
+    ctx["memoria"] = nueva_mem
+    ctx["serieCoca"] = nueva_coca
+    return P, ctx, {"memoria": nueva_mem, "serieCoca": nueva_coca}
+
+
+CANDIDATOS["memoria_25_coca_dia2"] = {"f": c_memoria_25_coca_dia2, "promocion": "luis", "origen": "Gemini 2026-12-01", "nombre": "Memoria al 25 % + Coca real desde día 2", "hipotesis": "Reducir la memoria de 48 h a una cuarta parte (0,25) y usar el río Coca real desde el día 2 acerca la ganancia a 1 día al +10 % de sin_memoria evitando el deterioro a 3 días de quitarla por completo."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})

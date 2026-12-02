@@ -1,0 +1,82 @@
+{
+ "fecha": "2026-12-01",
+ "modelo": "gemini-4-argon",
+ "gasto_mes_usd": 0.105,
+ "lote": {
+  "nombre": "batches/1l7943jac6k4h1umrk63xcmy989lrjof7keh",
+  "enviado": "2026-12-01T07:27-05:00",
+  "recogido": "2026-12-02T08:08-05:00",
+  "estado_lote": "BATCH_STATE_SUCCEEDED"
+ },
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "memoria_desde_dia3_coca_dia2",
+    "nombre": "Memoria desde día 3 + Coca real desde día 2",
+    "hipotesis": "Quitar la memoria de 48 h en los días 0 y 1 (devolviéndola en los días 2 y 3) y empalmar el pronóstico del río Coca real desde el día 2 obtiene el +10 % de ganancia a 1 día de sin_memoria sin empeorar a 3–14 días.",
+    "promocion": "luis",
+    "por_que": "En el marcador actual (157 casos, 8 días), sin_memoria gana exactamente un +10,0 % a 1 día (0,359 vs 0,399 m del titular; mediana 30,8 vs 34,3 cm) y +15,0 % a 7 días (2,016 vs 2,372 m), pero falla la regla de reemplazo porque empeora −23,2 % a 3 días (1,005 vs 0,816 m) y −13,1 % a 14 días. Al usar memoria_desde_dia3 se conserva intacto el día 1 de sin_memoria y se restaura el volumen acumulado del titular desde el día 4; al combinarlo con el río Coca real desde el día 2 (que lleva a patron_hist_coca_dia2 al estado 'listo' con +17,1 % a 7 días) se corrige también el mediano plazo.",
+    "codigo": "def c_memoria_desde_dia3_coca_dia2(P, ctx, mod):\n    mem = ctx.get(\"memoria\")\n    a = ctx.get(\"serieCoca\")\n    b = mod.get(\"serieCocaRio\")\n    if not isinstance(mem, list) or not mem or not a or not b:\n        return None\n    L = len(mem)\n    full = [float(mem[min(i, L - 1)] or 0.0) for i in range(max(L, 5))]\n    quitado = full[0] + full[1]\n    full[0] = full[1] = 0.0\n    full[2] += quitado / 2.0\n    full[3] += quitado / 2.0\n    nueva_mem = [round(x, 2) for x in full]\n    n = min(len(a), len(b))\n    if n < 3:\n        return None\n    nueva_coca = [a[0], a[1], round((float(a[2]) + float(b[2])) / 2.0, 4)] + [float(b[i]) for i in range(3, n)]\n    ctx[\"memoria\"] = nueva_mem\n    ctx[\"serieCoca\"] = nueva_coca\n    return P, ctx, {\"memoria\": nueva_mem, \"serieCoca\": nueva_coca}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2116.18,
+     2120.88,
+     2123.17
+    ],
+    "candidato_1_7_14": [
+     2116.48,
+     2120.94,
+     2124.27
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieCoca"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "memoria_25_coca_dia2",
+    "nombre": "Memoria al 25 % + Coca real desde día 2",
+    "hipotesis": "Reducir la memoria de 48 h a una cuarta parte (0,25) y usar el río Coca real desde el día 2 acerca la ganancia a 1 día al +10 % de sin_memoria evitando el deterioro a 3 días de quitarla por completo.",
+    "promocion": "luis",
+    "por_que": "En el marcador de 8 días, sin_memoria (factor 0,0) logra +10,0 % a 1 día (0,359 vs 0,399 m), mientras que memoria_mitad (factor 0,5) se queda en ~+7,6 % (según auditoría del 28 nov), insuficiente para el umbral del 10 %. Un factor de 0,25 sobre la memoria captura tres cuartas partes de la reducción de rezago a 1 día (~8–9 % de mejora) conservando anclaje con las últimas 48 h para no perder más del 5 % permitido a 3 días, mientras el río Coca real desde el día 2 sostiene la mejora de +12,5 % a 7 días de coca_rio_real.",
+    "codigo": "def c_memoria_25_coca_dia2(P, ctx, mod):\n    mem = ctx.get(\"memoria\")\n    a = ctx.get(\"serieCoca\")\n    b = mod.get(\"serieCocaRio\")\n    if not isinstance(mem, list) or not mem or not a or not b:\n        return None\n    nueva_mem = [round(float(x or 0.0) * 0.25, 2) for x in mem]\n    n = min(len(a), len(b))\n    if n < 3:\n        return None\n    nueva_coca = [a[0], a[1], round((float(a[2]) + float(b[2])) / 2.0, 4)] + [float(b[i]) for i in range(3, n)]\n    ctx[\"memoria\"] = nueva_mem\n    ctx[\"serieCoca\"] = nueva_coca\n    return P, ctx, {\"memoria\": nueva_mem, \"serieCoca\": nueva_coca}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2116.18,
+     2120.88,
+     2123.17
+    ],
+    "candidato_1_7_14": [
+     2116.4,
+     2122.87,
+     2127.12
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieCoca"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "corrige_reciente_2_suave_coca_dia2",
+    "nombre": "Corrige mitad del error de 2 h + Coca desde día 2",
+    "hipotesis": "Corregir en el día 0 solo la mitad del error a 1 día de las 2 verificaciones más recientes (apagándose con tau = 0,7 días) junto con el río Coca real desde el día 2 elimina el sesgo reciente de −12 cm a 1 día sin arrastrar sobrecorrección a 2 y 3 días.",
+    "promocion": "luis",
+    "por_que": "En datos.json (recientes_1d del 29–30 nov), las 8 últimas corridas verificadas fallan en la misma dirección entre −0,09 y −0,17 m (media −0,126 m; sesgo semanal −0,118 m), pero corrige_error_3 y corrige_error_6 aplican el 100 % del error con tau = 1,0 d y sobrecorrigen cuando cambia el despacho. Tomar solo las 2 verificaciones más recientes al 50 % de fuerza (tope ±25 m³/s) y apagarlas rápido (tau = 0,7 d, <10 % al día 2) corrige ~6–7 cm del error sistemático de hoy a 1 día sin contaminar el día 3, y el empalme con el río Coca real desde el día 2 asegura el desempeño a 7 y 14 días.",
+    "codigo": "def c_corrige_reciente_2_suave_coca_dia2(P, ctx, mod):\n    ac = mod.get(\"aciertos\") or {}\n    rec = [x for x in (ac.get(\"recientes_1d\") or []) if isinstance(x.get(\"err\"), (int, float)) and x.get(\"obj_ts\")]\n    a = ctx.get(\"serieCoca\")\n    b = mod.get(\"serieCocaRio\")\n    if len(rec) < 2 or not a or not b:\n        return None\n    n_coca = min(len(a), len(b))\n    if n_coca < 3:\n        return None\n    rec = sorted(rec, key=lambda x: str(x[\"obj_ts\"]))[-2:]\n    e = 0.5 * (float(rec[-1][\"err\"]) + float(rec[-2][\"err\"]))\n    c = mod.get(\"curva_mazar\") or {\"a\": 3.6595, \"b\": 0.12497}\n    dvdz = float(c.get(\"a\", 3.6595)) + float(c.get(\"b\", 0.12497)) * max(0.0, float(ctx.get(\"cota\", 2115.0)) - 2115.0)\n    q0 = -0.5 * e * dvdz / 0.0864\n    q0 = max(-25.0, min(25.0, q0))\n    corr = [q0 * math.exp(-d / 0.7) for d in range(60)]\n    base = list(ctx.get(\"memoria\") or [])\n    nm = max(len(base), len(corr))\n    nueva_mem = [round((float(base[i] or 0.0) if i < len(base) else 0.0) + (corr[i] if i < len(corr) else 0.0), 2) for i in range(nm)]\n    nueva_coca = [a[0], a[1], round((float(a[2]) + float(b[2])) / 2.0, 4)] + [float(b[i]) for i in range(3, n_coca)]\n    ctx[\"memoria\"] = nueva_mem\n    ctx[\"serieCoca\"] = nueva_coca\n    return P, ctx, {\"memoria\": nueva_mem, \"serieCoca\": nueva_coca}"
+   },
+   "estado": "rechazada por validación: no se permite Lambda"
+  }
+ ],
+ "estado": "2 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-01-memoria_desde_dia3_coca_dia2"
+}
