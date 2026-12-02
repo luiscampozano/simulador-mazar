@@ -673,6 +673,41 @@ def c_memoria_mitad_y_sesgo50_largo(P, ctx, mod):
 CANDIDATOS["memoria_mitad_y_sesgo50_largo"] = {"f": c_memoria_mitad_y_sesgo50_largo, "promocion": "luis", "origen": "Gemini 2026-11-04", "nombre": "Media memoria + mitad de sesgo desde día 2", "hipotesis": "Reducir la memoria a la mitad en todos los plazos y quitar la mitad del sesgo por plazo únicamente desde el día 2 disminuye el rezago a 1 día sin sobrecorregir mañana y corrige el pesimismo de 3 a 14 días."}
 
 
+def c_sin_memoria_coca_dia2(P, ctx, mod):
+    a = ctx.get("serieCoca")
+    b = mod.get("serieCocaRio")
+    if not a or not b:
+        return None
+    n = min(len(a), len(b))
+    if n < 3:
+        return None
+    nueva_coca = [a[0], a[1], round((float(a[2]) + float(b[2])) / 2.0, 4)] + [float(b[i]) for i in range(3, n)]
+    ctx["memoria"] = None
+    ctx["serieCoca"] = nueva_coca
+    return P, ctx, {"memoria": None, "serieCoca": nueva_coca}
+
+
+CANDIDATOS["sin_memoria_coca_dia2"] = {"f": c_sin_memoria_coca_dia2, "promocion": "luis", "origen": "Gemini 2026-12-02", "nombre": "Sin memoria + Coca real desde día 2", "hipotesis": "Quitar la memoria de 48 h (que hoy baja el error medio a 1 día de 0,459 a 0,417 m, +9,2 %) y empalmar el pronóstico del río Coca real desde el día 2 mejora el corto plazo y reduce el deterioro de sin_memoria a 14 días (4,906 m vs 4,281 m de coca_rio_real)."}
+
+
+def c_sin_mem_sin_auto_coca_dia2(P, ctx, mod):
+    a = ctx.get("serieCoca")
+    b = mod.get("serieCocaRio")
+    if not a or not b:
+        return None
+    n = min(len(a), len(b))
+    if n < 3:
+        return None
+    nueva_coca = [a[0], a[1], round((float(a[2]) + float(b[2])) / 2.0, 4)] + [float(b[i]) for i in range(3, n)]
+    ctx["memoria"] = None
+    ctx["ajuste"] = 1.0
+    ctx["serieCoca"] = nueva_coca
+    return P, ctx, {"memoria": None, "ajuste": 1.0, "serieCoca": nueva_coca}
+
+
+CANDIDATOS["sin_mem_sin_auto_coca_dia2"] = {"f": c_sin_mem_sin_auto_coca_dia2, "promocion": "luis", "origen": "Gemini 2026-12-02", "nombre": "Sin memoria ni autoajuste + Coca desde día 2", "hipotesis": "Quitar la memoria de 48 h y el autoajuste a la vez, junto con el río Coca real desde el día 2, combina la reducción del error medio a 1 día de sin_memoria (0,417 m) con la menor mediana a 1 día de sin_autoajuste (0,347 vs 0,367 m del titular) y la mejora a 10–14 días del Coca real."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})
