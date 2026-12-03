@@ -6017,6 +6017,20 @@ _cand_3nov("sin_mem_sin_auto_coca_dia2", c_sin_mem_sin_auto_coca_dia2, "Sin memo
            origen="Gemini 2026-12-02")
 
 
+def c_sin_mem_coca_real(P, ctx, mod):
+    """Sin la memoria de 48 h + río Coca real desde el día 0 (Gemini 3 dic, armado con las piezas existentes)."""
+    return _combinar(P, ctx, mod, c_sin_memoria, c_coca_rio_real)
+
+
+_cand_3nov("sin_mem_coca_real", c_sin_mem_coca_real, "Sin memoria + río Coca real",
+           "Gemini 3 dic: une sin_memoria (marcador 3 dic 14:00: +15,2 % pareado a 1 día, 0,433 vs 0,510 m; +17,3 % a 7 días; "
+           "−5,9 % a 14) con coca_rio_real (+9,9 % a 1 día; +9,0 % a 14) desde el día 0 (a diferencia de fresca_lunes_coca2 y "
+           "sin_mem_sin_auto_coca_dia2, que usan el Coca desde el día 2). Riesgo declarado: a 3 días las dos piezas pierden ~22 % "
+           "(1,156 y 1,151 vs 0,945 m) y su hermano memoria_mitad_coca_real se retiró el 22 nov (−11 % a 1 día). Espera +5 % a 1 "
+           "día. Revisor Claude: APROBADO CON CAMBIOS (armado con _combinar, cifras del marcador de las 14:00).",
+           origen="Gemini 2026-12-03")
+
+
 # ───────────── Auditor 3 dic: encargos de Luis (2 dic) e ideas del cerebro de Mazar (3 dic) ─────────────
 # Encargos de Luis 2 dic ("Si dale en sombra quedaría"): la región de proyección salta (días a 2.115 del titular: 1 dic 2 → 21,
 # 2 dic 25–29) porque el modelo supone que el agua alta sigue. Dos candidatos y dos medidas, todo en sombra (promoción "luis").
