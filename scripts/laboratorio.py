@@ -809,6 +809,10 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     except Exception as e: log(f"Laboratorio: operacion_bajo_2116 no se guardó: {e}")
     try: _registrar_desglose_real(ts, log)   # cerebro 2 dic: desglose del titular a 1/3/7 días vs lo medido (solo registro)
     except Exception as e: log(f"Laboratorio: desglose_vs_real no se guardó: {e}")
+    try: _registrar_region_proyeccion(ts, d_tit, mod, ctx["cota"], log)   # Luis 2 dic (luis_20261202): región de proyección (solo registro)
+    except Exception as e: log(f"Laboratorio: region_proyeccion no se guardó: {e}")
+    try: _registrar_balance_crecida(ts, par, log)   # cerebro 3 dic: residuo del balance de Celec con la conversión del modelo (solo registro)
+    except Exception as e: log(f"Laboratorio: balance_crecida no se guardó: {e}")
     reg = _leer(F_PRED, {"corridas": []})
     reg["corridas"] = [x for x in reg["corridas"] if x["ts"] != ts] + [
         {"ts": ts, "cota": datos["cota"], "tray": tray, "rasgos": _rasgos(P, ctx, mod, datos)}]
@@ -6011,3 +6015,299 @@ _cand_3nov("sin_mem_sin_auto_coca_dia2", c_sin_mem_sin_auto_coca_dia2, "Sin memo
            "(robot.py: multiplica dq < 0), así que mientras Mazar suba mide igual que fresca_lunes_coca2. Revisor: APROBADO CON CAMBIOS "
            "(armado con _combinar, cifras corregidas con el marcador). La regla de reemplazo usa el error medio, no la mediana.",
            origen="Gemini 2026-12-02")
+
+
+# ───────────── Auditor 3 dic: encargos de Luis (2 dic) e ideas del cerebro de Mazar (3 dic) ─────────────
+# Encargos de Luis 2 dic ("Si dale en sombra quedaría"): la región de proyección salta (días a 2.115 del titular: 1 dic 2 → 21,
+# 2 dic 25–29) porque el modelo supone que el agua alta sigue. Dos candidatos y dos medidas, todo en sombra (promoción "luis").
+_OR_L2D = "Luis 2026-12-02"
+_OR_C3D = "cerebro 2026-12-03"
+_REC_PICO_MIN, _REC_PICO_DIF = 1.3, 5.0   # pico = ≥ 1,3 × la mediana de los 7 días previos y ≥ 5 m³/s sobre ella, máximo local
+
+
+def _q_celec_hasta(hoy):
+    """[(día, q)] del Celec diario (caudal de entrada a Mazar, m³/s), solo días YA CERRADOS (anteriores a hoy)."""
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    return [(d, float(cel[d]["q"])) for d in sorted(cel)
+            if d < hoy and isinstance((cel[d] or {}).get("q"), (int, float))]
+
+
+def _recesion_medida(serie):
+    """Razón diaria de decaimiento del EXCESO sobre el caudal base después de cada pico pasado (mediana de
+    (q[p+j] − base)/(q[p+j−1] − base), j = 1..5, mientras el exceso baje). base = mediana de los 7 días previos al pico.
+    Solo con la serie que recibe (días cerrados). Devuelve (razón, n_razones, n_picos)."""
+    q = [x for _, x in serie]
+    rs, picos = [], 0
+    for i in range(7, len(q) - 1):
+        b = statistics.median(q[i - 7:i])
+        if q[i] >= _REC_PICO_MIN * b and q[i] - b >= _REC_PICO_DIF and q[i] >= q[i - 1] and q[i] >= q[i + 1]:
+            picos += 1
+            for j in range(1, 6):
+                if i + j >= len(q):
+                    break
+                e0, e1 = q[i + j - 1] - b, q[i + j] - b
+                if e0 <= 0 or e1 <= 0 or e1 >= e0:
+                    break
+                rs.append(e1 / e0)
+    if len(rs) < 20:
+        return None, len(rs), picos
+    return max(0.3, min(0.95, statistics.median(rs))), len(rs), picos
+
+
+def c_luis_recesion(P, ctx, mod):
+    """luis_20261202_recesion (Luis, 2 dic; espera +3 % a 3 días). Si en los últimos 5 días cerrados de Celec hubo un pico de
+    caudal de entrada (≥ 1,3 × la mediana de los 7 días previos al pico y ≥ 5 m³/s sobre ella) y el caudal de hoy sigue > 1,1 ×
+    esa base, el caudal futuro decae exponencialmente hacia la base: q(d) = base + (q0 − base) × r^d, con r medido SOLO con los
+    picos pasados del Celec diario (días cerrados: sin datos del futuro; hoy ~0,48 con ~180 picos desde 2023). Reemplaza la serie
+    del Paute del titular (incluida la lluvia pronosticada) en los días 1–60. Si no hay pico reciente o la base no se puede
+    calcular, no corre (devuelve None)."""
+    ts = mod.get("_ts"); s = ctx.get("serieMazar"); q0 = float(P.get("qMazar") or 0)
+    if not ts or not s or q0 <= 0:
+        return None
+    hoy = str(ts)[:10]
+    serie = _q_celec_hasta(hoy)
+    if len(serie) < 60:
+        return None
+    r, n_r, n_p = _recesion_medida(serie)
+    if r is None:
+        return None
+    q = [x for _, x in serie]
+    pico = None
+    for i in range(len(q) - 1, max(7, len(q) - 5) - 1, -1):
+        b = statistics.median(q[i - 7:i])
+        if q[i] >= _REC_PICO_MIN * b and q[i] - b >= _REC_PICO_DIF and q[i] >= q[i - 1] and (i == len(q) - 1 or q[i] >= q[i + 1]):
+            if pico is None or q[i] > q[pico[0]]:
+                pico = (i, b)
+    if pico is None:
+        return None
+    base = pico[1]
+    if q0 <= 1.1 * base:
+        return None
+    nueva = [1.0] + [round((base + (q0 - base) * r ** d) / q0, 4) for d in range(1, len(s))]
+    ctx["serieMazar"] = nueva
+    return P, ctx, {"serieMazar": nueva, "recesion": {"r": round(r, 3), "razones": n_r, "picos_pasados": n_p,
+                                                       "pico": serie[pico[0]][0], "q_pico": round(q[pico[0]], 2),
+                                                       "base": round(base, 2), "q0": round(q0, 2)}}
+
+
+# luis_20261202_descuento: fracciones CONGELADAS el 2026-12-03 con datos anteriores a hoy (auditor):
+#  - Paute: de la subida que prometía la serie BRUTA (registro/paute_predicciones.json) a 3–7 días llegó 14,8 % (30 días antes del
+#    3 dic, 20 fechas, 1.540 casos con subida > 2 m³/s, Celec diario); con el mismo freno del titular (n/(n+10), n = 20 fechas):
+#    1 + (0,148 − 1) × 20/30 = 0,43. El titular aplica hoy 0,60 a 1–7 días (ajuste_paute, lo reciente pesa más).
+#  - Coca: el laboratorio midió a 3–7 días que de la subida de GloFAS llegó ≤ 10 % (_coca_f_medido, 13 fechas, tope inferior);
+#    coca_subida_medida ya prueba ese f dinámico, así que aquí se usa la fracción de Luis: 1/1,45 = 0,69 sobre la subida del
+#    titular (sesgo del caudal predicho a 3–7 días en noviembre, encargo).
+_DESC_PAUTE_BRUTA, _DESC_COCA = 0.43, 0.69
+
+
+def c_luis_descuento(P, ctx, mod):
+    """luis_20261202_descuento (Luis, 2 dic; espera +4 % a 7 días). Solo una fracción CONGELADA del caudal EXTRA (sobre el de hoy)
+    que prometen la lluvia del Paute y GloFAS del Coca: Paute = 1 + 0,43 × (serie bruta − 1) en los días con subida (en vez del
+    0,60 dinámico del titular); Coca = 1 + 0,69 × (serie − 1) en los días 1–14 con subida. Bajadas iguales al titular."""
+    sb = mod.get("serieMazarBruta"); s = ctx.get("serieMazar"); sc = ctx.get("serieCoca")
+    if not sb or not s:
+        return None
+    nueva = [round(1 + _DESC_PAUTE_BRUTA * (float(b) - 1), 4) if (d >= 1 and float(b) > 1) else float(x)
+             for d, (x, b) in enumerate(zip(s, sb))] + [float(x) for x in s[len(sb):]]
+    ctx["serieMazar"] = nueva
+    cambios = {"serieMazar": nueva, "fraccion_paute_bruta": _DESC_PAUTE_BRUTA, "fraccion_coca": _DESC_COCA, "congelado": "2026-12-03"}
+    if sc:
+        nc = [round(1 + _DESC_COCA * (float(x) - 1), 4) if 1 <= d <= 14 and float(x) > 1 else float(x) for d, x in enumerate(sc)]
+        ctx["serieCoca"] = nc
+        cambios["serieCoca"] = nc
+    return P, ctx, cambios
+
+
+# techo_complejo_paute (cerebro de Mazar 3 dic; espera +2 % a 14 días, el líder decía +5 %): en los días 2–14 el titular pone el
+# complejo Paute hasta 1.299 MW y Mazar hasta 3.010 MWh/día, por encima de todo lo medido por Celec del 12 nov al 2 dic (máximos
+# 1.191 MW y 2.602 MWh). CONGELADO 2026-12-03. Reparo de Gemini: coherente con robot.py, qt = max(0, (paute − kms·inter)/(kmz + kms)):
+# con el Paute topado, el turbinado de Mazar baja (paute − 1.191)/(kmz + kms) m³/s. Reparo del retador: sube la cota cuando el
+# titular ya viene optimista (se mide igual; la regla no deja que gane por suerte). Días 15–30: el motor no guarda el turbinado
+# medio del titular más allá del día 14 (_TIT_QT_DIAS), así que el techo solo actúa en los días 2–14.
+_TECHO_PAUTE_MW, _TECHO_MAZAR_MWH = 1191.0, 2602.0
+
+
+def c_techo_complejo_paute(P, ctx, mod):
+    pa = mod.get("_tit_paute15_media"); qt = mod.get("_tit_qt15_media"); k_mw = _kmz(ctx, mod)
+    kms = float(((mod.get("_par") or {}).get("k_molino_sopladora")) or 0)
+    if not pa or not qt or not k_mw or kms <= 0:
+        return None
+    obj = {}
+    for k in range(2, min(15, len(pa), len(qt))):
+        q_t = float(qt[k])
+        q_c = q_t - max(0.0, float(pa[k]) - _TECHO_PAUTE_MW) / (k_mw + kms)
+        mwh = min(max(0.0, q_c) * k_mw * 24.0, _TECHO_MAZAR_MWH)
+        if mwh < q_t * k_mw * 24.0 - 1.0:
+            obj[k] = mwh
+    if not obj:
+        return P, ctx, {"memoria": list(ctx.get("memoria") or []), "aplicado": False}
+    r = _fijar_mazar(ctx, mod, obj)
+    if not r:
+        return None
+    m, d = r
+    return P, ctx, {"memoria": m, "aplicado": True, "dias_con_techo": sorted(obj), "mazar": d}
+
+
+_cand_3nov("luis_20261202_recesion", c_luis_recesion, "Recesión medida del pulso hacia el caudal base",
+           "luis_20261202_recesion (encargo de Luis, 2 dic): después de un pico de caudal de entrada, el caudal decae exponencialmente "
+           "hacia el caudal base (mediana de los 7 días previos al pico), con la razón diaria medida solo con los picos pasados del "
+           "Celec diario (~0,48: el exceso se reduce a la mitad cada día). Reemplaza la serie del titular, que supone que el agua alta "
+           "sigue (GloFAS + lluvia; en noviembre el caudal predicho fue 1,45× el real a 3–7 días). Distinto de recesion_paute_piso "
+           "(piso fijo de 26 m³/s y caída fija de 19 %/día, sin pico ni base medidos). Espera +3 % a 3 días.", origen=_OR_L2D)
+_cand_3nov("luis_20261202_descuento", c_luis_descuento, "Fracción congelada del caudal extra pronosticado (Paute 0,43 y Coca 0,69)",
+           "luis_20261202_descuento (encargo de Luis, 2 dic): del caudal EXTRA sobre el de hoy que prometen la lluvia del Paute y GloFAS "
+           "del Coca se cuenta solo una fracción CONGELADA el 3 dic con datos anteriores: Paute 0,43 de la subida bruta (a 3–7 días llegó "
+           "14,8 %, 20 fechas, con el freno n/(n+10) del titular; el titular aplica hoy 0,60) y Coca 0,69 = 1/1,45 de la subida del "
+           "titular (sesgo de noviembre a 3–7 días). Espera +4 % a 7 días.", origen=_OR_L2D)
+_cand_3nov("techo_complejo_paute", c_techo_complejo_paute, "Techo del complejo Paute (1.191 MW) y de Mazar (2.602 MWh/día)",
+           "Cerebro de Mazar 3 dic (el líder espera +5 % a 14 días; aquí +2 % a 14 días): en los días 2–14 el titular supone el complejo "
+           "Paute hasta 1.299 MW y Mazar hasta 3.010 MWh, por encima de los máximos medidos por Celec del 12 nov al 2 dic (1.191 MW y "
+           "2.602 MWh, CONGELADOS el 3 dic). Con el Paute topado, Mazar turbina (paute − 1.191)/(kmz + kms) m³/s menos (fórmula de "
+           "robot.py, reparo de Gemini) y nunca más de 2.602 MWh; lo que sobra no se reparte. Reparo del retador: sube la cota cuando el "
+           "titular ya viene optimista. Días 15–30 sin techo (el turbinado del titular solo se guarda hasta el día 14).", origen=_OR_C3D)
+
+
+# ───────────── Registros (solo medida, nunca tocan el número) ─────────────
+F_REGION_PROY = os.path.join(DIR, "region_proyeccion.json")
+F_BALANCE_CRECIDA = os.path.join(DIR, "balance_crecida.json")
+
+
+def _banda_py(cota0, cotas_v, cuant, h):
+    """Banda publicada a h días (misma fórmula que rango_py / modelo.js: cota0 − ratio × (cota0 − cotaV(h)), ratio del horizonte
+    más cercano de rango_cuantiles). Devuelve [baja, alta] en m."""
+    hs = sorted(int(x) for x in cuant)
+    hh = min(hs, key=lambda x: abs(x - h))
+    r0, r1 = cuant[str(hh)][0], cuant[str(hh)][1]
+    c0, c1 = cota0 - r0 * (cota0 - cotas_v[h]), cota0 - r1 * (cota0 - cotas_v[h])
+    return [round(min(c0, c1), 3), round(max(c0, c1), 3)]
+
+
+def _registrar_region_proyeccion(ts, d_tit, mod, cota0, log=print):
+    """luis_20261202 (Luis, 2 dic): dos medidas de la región de proyección, sin tocar la página.
+    (a) Cambio de un día a otro de los días a 2.116 y 2.115 del titular (registro/predicciones.json: dias_critica y dias, última
+        corrida de cada día): mediana y máximo de |cambio| en los últimos 7 días y en todo el registro.
+    (b) Fracción de veces que la cota real (registro/mazar_cota_horas.json) a 3, 7 y 14 días cayó dentro de la banda publicada.
+        Desde hoy se guarda la banda de cada corrida (con la trayectoria cotaV del titular del laboratorio y rango_cuantiles de
+        esa corrida); hacia atrás, reconstrucción APROXIMADA con la trayectoria guardada (cota con piso, no cotaV) y el
+        rango_cuantiles de hoy (marcada "aprox")."""
+    reg = _leer(F_REGION_PROY, {}) or {}
+    cuant = mod.get("rango_cuantiles")
+    bandas = reg.get("bandas") or {}
+    if cuant:
+        cv = [float(x["cotaV"]) for x in d_tit]
+        bandas[ts] = {"cota0": round(float(cota0), 3), "rango_base": mod.get("rango_base"),
+                      **{str(h): _banda_py(float(cota0), cv, cuant, h) for h in (3, 7, 14) if h < len(cv)}}
+    lim = (datetime.fromisoformat(ts) - timedelta(days=45)).isoformat()
+    bandas = {k: v for k, v in bandas.items() if k >= lim}
+    preds = _leer(os.path.join("registro", "predicciones.json"), []) or []
+    horas = _leer(os.path.join("registro", "mazar_cota_horas.json"), {}) or {}
+    # (a) días a 2.116/2.115 (última corrida de cada día)
+    ult = {}
+    for p in preds:
+        if p.get("ts", "") <= ts and p.get("fecha"):
+            ult[p["fecha"]] = p
+    dias = sorted(ult)
+    camb = {"2116": [], "2115": []}
+    for d0, d1 in zip(dias, dias[1:]):
+        for u, k in (("2116", "dias_critica"), ("2115", "dias")):
+            a, b = ult[d0].get(k), ult[d1].get(k)
+            gap = (datetime.fromisoformat(d1) - datetime.fromisoformat(d0)).days
+            if isinstance(a, (int, float)) and isinstance(b, (int, float)) and gap == 1:
+                camb[u].append((d1, round(b - (a - 1), 2)))   # se descuenta el día que pasó: una fecha fija da 0
+    def _res(xs):
+        v = sorted(abs(x) for _, x in xs)
+        if not v:
+            return None
+        return {"n": len(v), "mediana": round(statistics.median(v), 2), "maximo": round(max(v), 2)}
+    hoy = ts[:10]; sem = (datetime.fromisoformat(hoy) - timedelta(days=7)).date().isoformat()
+    a_out = {u: {"ultimos_7_dias": _res([x for x in camb[u] if x[0] > sem]), "todo": _res(camb[u]),
+                 "serie": [{"dia": d, "cambio": c} for d, c in camb[u][-30:]]} for u in camb}
+    # (b) dentro de la banda
+    def _real(t):
+        return horas.get(t.strftime("%Y-%m-%dT%H"))
+    ahora = datetime.fromisoformat(ts)
+    b_out = {}
+    for fuente, items in (("guardada", [(k, v) for k, v in bandas.items()]),
+                          ("aprox", [(p["ts"], p) for p in preds if p.get("traj") and p.get("ts", "") <= ts])):
+        res = {}
+        for h in (3, 7, 14):
+            dentro = tot = 0; dias_set = set()
+            for k, v in items:
+                try:
+                    t0 = datetime.fromisoformat(k)
+                except Exception:
+                    continue
+                obj = t0 + timedelta(days=h)
+                if obj > ahora:
+                    continue
+                rv = _real(obj)
+                if rv is None:
+                    continue
+                if fuente == "guardada":
+                    bd = v.get(str(h))
+                else:
+                    if not cuant or len(v["traj"]) < h:
+                        continue
+                    cotas = [float(v["cota"])] + [float(x) for x in v["traj"]]
+                    bd = _banda_py(float(v["cota"]), cotas, cuant, h)
+                if not bd:
+                    continue
+                tot += 1; dias_set.add(k[:10])
+                dentro += 1 if bd[0] - 0.005 <= float(rv) <= bd[1] + 0.005 else 0
+            res[str(h)] = {"casos": tot, "dias": len(dias_set), "dentro": round(dentro / tot, 3) if tot else None,
+                           "estado": "midiendo" if len(dias_set) < 7 else "medido"}
+        b_out[fuente] = res
+    reg = {"actualizado": ts, "que_es": "luis_20261202: (a) cuánto cambian de un día a otro los días a 2.116/2.115 del titular "
+                                         "(descontado el día que pasa; 0 = la fecha no se movió); (b) fracción de veces que la cota "
+                                         "real a 3/7/14 días cayó dentro de la banda publicada. 'aprox' = reconstrucción con la "
+                                         "trayectoria guardada y el rango_cuantiles de hoy. Solo medida.",
+           "cambio_dias": a_out, "dentro_banda": b_out, "bandas": bandas}
+    _escribir(F_REGION_PROY, reg, compacto=True)
+    a7 = a_out["2115"]["ultimos_7_dias"] or {}
+    log(f"Laboratorio: región de proyección: días a 2.115 cambian {a7.get('mediana')} (máx. {a7.get('maximo')}) por día (7 días); "
+        f"dentro de la banda a 7 días (aprox.) {b_out['aprox']['7']['dentro']}")
+
+
+def _registrar_balance_crecida(ts, par, log=print):
+    """balance_crecida (cerebro de Mazar 3 dic, ajustado por Gemini y el retador): por cada día cerrado del Celec diario,
+    residuo = Δcota real − Δcota del balance, con la conversión del PROPIO modelo (MWh → m³/s con kmz = 0,00981 × η × (cota − Amaluza),
+    η de parametros_modelo, no 26,5) y el área de curva_mazar a la cota media del día. Junto a q/mediana de 7 días previos y MWh de
+    Mazar. Solo medida: si el residuo con crecida es sistemático, la entrada del día 0 debería descontarse."""
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    a, b = float(par["curva_mazar"]["a"]), float(par["curva_mazar"]["b"]); eta = float(par["eficiencia_mazar"])
+    hoy = str(ts)[:10]
+    ks = [d for d in sorted(cel) if d < hoy and all(isinstance((cel[d] or {}).get(x), (int, float)) for x in ("c", "q", "maz"))]
+    filas = []
+    for i in range(1, len(ks)):
+        d0, d1 = ks[i - 1], ks[i]
+        if (datetime.fromisoformat(d1) - datetime.fromisoformat(d0)).days != 1:
+            continue
+        x0, x1 = cel[d0], cel[d1]
+        cm = (float(x0["c"]) + float(x1["c"])) / 2
+        am = x1.get("am") if isinstance(x1.get("am"), (int, float)) else x0.get("am")
+        if not isinstance(am, (int, float)):
+            continue
+        kmz = 0.00981 * eta * max(20.0, cm - float(am))
+        qt = float(x1["maz"]) / 24.0 / kmz
+        area = max(0.5, a + b * (cm - 2115))
+        d_bal = (float(x1["q"]) - qt) * 0.0864 / area
+        d_real = float(x1["c"]) - float(x0["c"])
+        prev = [float(cel[k]["q"]) for k in ks[max(0, i - 7):i]]
+        med7 = statistics.median(prev) if len(prev) >= 5 else None
+        filas.append({"dia": d1, "dcota_real": round(d_real, 3), "dcota_balance": round(d_bal, 3), "residuo_m": round(d_real - d_bal, 3),
+                      "q": round(float(x1["q"]), 2), "q_sobre_med7": round(float(x1["q"]) / med7, 2) if med7 else None,
+                      "maz_mwh": round(float(x1["maz"]), 1), "q_turb": round(qt, 2), "mwh_por_m3s_dia": round(24 * kmz, 2)})
+    filas = filas[-120:]
+    def _res(xs):
+        v = [f["residuo_m"] for f in xs]
+        return {"dias": len(v), "mediana_m": round(statistics.median(v), 3), "media_m": round(sum(v) / len(v), 3)} if v else None
+    ult30 = filas[-30:]
+    out = {"actualizado": ts, "que_es": "Residuo del balance diario de Celec con la conversión del modelo (solo medida; cerebro 3 dic).",
+           "resumen_30d": {"todos": _res(ult30), "crecida_q_ge_1_5_med7": _res([f for f in ult30 if (f["q_sobre_med7"] or 0) >= 1.5]),
+                           "sin_crecida": _res([f for f in ult30 if f["q_sobre_med7"] is not None and f["q_sobre_med7"] < 1.5]),
+                           "mazar_bajo_900_mwh": _res([f for f in ult30 if f["maz_mwh"] < 900])},
+           "dias": filas}
+    _escribir(F_BALANCE_CRECIDA, out, compacto=True)
+    r = out["resumen_30d"]
+    log(f"Laboratorio: balance_crecida (30 días): residuo mediano {(r['todos'] or {}).get('mediana_m')} m; con crecida "
+        f"{(r['crecida_q_ge_1_5_med7'] or {}).get('mediana_m')} m")
