@@ -139,8 +139,7 @@ def main():
     d1 = sorted(g["aifs_ens"])[1]
     pa = sum(x >= 20 for x in g["aifs_ens"][d1]) / max(1, len(g["aifs_ens"][d1]))
     pi = sum(x >= 20 for x in g["ifs_ens"][d1]) / max(1, len(g["ifs_ens"][d1]))
-    print(f"{nombre}: Guayaquil {d1} P(≥20 mm) AIFS-ENS {pa:.0%} · IFS-ENS {pi:.0%}; "
-          f"t850−t500 mediana {sorted(a - b for a, b in zip(g['altura_13h'][d1]['t850'], g['altura_13h'][d1]['t500']))[25]:.1f} °C")
+    print(f"{nombre}: Guayaquil {d1} P(≥20 mm) AIFS-ENS {pa:.0%} · IFS-ENS {pi:.0%}")
 
 
 if __name__ == "__main__":
