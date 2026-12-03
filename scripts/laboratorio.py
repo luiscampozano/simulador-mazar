@@ -673,6 +673,47 @@ def c_memoria_mitad_y_sesgo50_largo(P, ctx, mod):
 CANDIDATOS["memoria_mitad_y_sesgo50_largo"] = {"f": c_memoria_mitad_y_sesgo50_largo, "promocion": "luis", "origen": "Gemini 2026-11-04", "nombre": "Media memoria + mitad de sesgo desde día 2", "hipotesis": "Reducir la memoria a la mitad en todos los plazos y quitar la mitad del sesgo por plazo únicamente desde el día 2 disminuye el rezago a 1 día sin sobrecorregir mañana y corrige el pesimismo de 3 a 14 días."}
 
 
+def c_sin_mem_coca_real(P, ctx, mod):
+    s = mod.get("serieCocaRio")
+    if not s:
+        return None
+    nueva_coca = list(s)
+    ctx["memoria"] = None
+    ctx["serieCoca"] = nueva_coca
+    return P, ctx, {"memoria": None, "serieCoca": nueva_coca}
+
+
+CANDIDATOS["sin_mem_coca_real"] = {"f": c_sin_mem_coca_real, "promocion": "luis", "origen": "Gemini 2026-12-03", "nombre": "Sin memoria + río Coca real", "hipotesis": "Combinar la eliminación de la memoria de 48 h (que reduce el error a 1 día un 16 % y a 7 días un 17 %) con el pronóstico del río Coca real desde el día 0 mejora el error a 1 día hacia la meta de 5 cm y reduce el error a 10 y 14 días sin empeorar a 3 ni a 7 días."}
+
+
+def c_sin_mem_dia_suave_coca_real(P, ctx, mod):
+    s = mod.get("serieCocaRio")
+    dd = ctx.get("deltaDia")
+    if not s or not dd:
+        return None
+    nueva_coca = list(s)
+    nuevo_dd = [round(float(x) * 0.5, 1) for x in dd]
+    ctx["memoria"] = None
+    ctx["serieCoca"] = nueva_coca
+    ctx["deltaDia"] = nuevo_dd
+    return P, ctx, {"memoria": None, "serieCoca": nueva_coca, "deltaDia": nuevo_dd}
+
+
+CANDIDATOS["sin_mem_dia_suave_coca_real"] = {"f": c_sin_mem_dia_suave_coca_real, "promocion": "luis", "origen": "Gemini 2026-12-03", "nombre": "Sin memoria + día suave + Coca real", "hipotesis": "Amortiguar a la mitad el patrón semanal de demanda (deltaDia) sobre la combinación de sin memoria y río Coca real suaviza los saltos de despacho entre días laborales y fines de semana, reduciendo el error a 2 y 3 días sin perder la ganancia a 1, 7 y 14 días."}
+
+
+def c_memoria_solo_dia0_mitad(P, ctx, mod):
+    mem = ctx.get("memoria")
+    if not isinstance(mem, list) or not mem:
+        return None
+    nueva = [round(float(mem[0]) * 0.5, 2)] + [0.0] * (len(mem) - 1)
+    ctx["memoria"] = nueva
+    return P, ctx, {"memoria": nueva}
+
+
+CANDIDATOS["memoria_solo_dia0_mitad"] = {"f": c_memoria_solo_dia0_mitad, "promocion": "luis", "origen": "Gemini 2026-12-03", "nombre": "Media memoria solo en el día 0", "hipotesis": "Mantener la mitad de la memoria de 48 h únicamente en el día 0 y anularla desde el día 1 conserva un anclaje suave en las primeras 24 h y elimina el arrastre de corridas viejas que empeora los plazos de 5 y 7 días."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})
