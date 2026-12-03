@@ -1,0 +1,52 @@
+name: ECMWF Open Data (Ecuador)
+# Luis 3 dic 2026 ("dale con todo"): baja de ECMWF Open Data (CC BY 4.0, sin clave) la lluvia diaria de los
+# escenarios del AIFS-ENS (IA del ECMWF) y del IFS-ENS, y T850/T500/divergencia a 200 hPa a las 13:00 de Ecuador,
+# recortados a 37 ciudades públicas. Solo datos: el uso (sombra de probabilidades) vive en el repo privado.
+# Guarda en la rama `ecmwf-abiertos` (no en main). ~5 min por corrida; un trabajo a la vez.
+on:
+  schedule:
+    - cron: "47 8 * * *"    # 03:47 en Ecuador: la corrida de las 00 UTC ya está completa (~08:00 UTC)
+    - cron: "17 11 * * *"   # 06:17 en Ecuador: segundo intento si la primera falló (no repite si ya está)
+  workflow_dispatch:
+    inputs:
+      fecha: { description: "AAAA-MM-DD de la corrida de las 00 UTC (vacío = la última)", required: false }
+permissions:
+  contents: write
+concurrency:
+  group: ecmwf-abiertos
+  cancel-in-progress: false
+jobs:
+  bajar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q ecmwf-opendata eccodes eccodeslib
+      - name: Rama de datos
+        run: |
+          git fetch -q origin ecmwf-abiertos && git worktree add -q /tmp/od origin/ecmwf-abiertos || { git worktree add -q --detach /tmp/od && cd /tmp/od && git checkout -q --orphan ecmwf-abiertos && git rm -rqf . ; }
+      - name: ¿Ya está?
+        id: ya
+        env: { FECHA: "${{ github.event.inputs.fecha }}" }
+        run: |
+          d="${FECHA:-$(date -u +%F)}"
+          if [ -z "$FECHA" ] && [ "${{ github.event_name }}" = "schedule" ] && [ -f /tmp/od/ecmwf_od/${d}_00.json ]; then echo "ya=1" >> $GITHUB_OUTPUT; echo "Ya está ${d}"; fi
+      - name: Bajar y recortar
+        if: steps.ya.outputs.ya != '1'
+        env: { FECHA: "${{ github.event.inputs.fecha }}" }
+        working-directory: /tmp/od
+        run: python3 $GITHUB_WORKSPACE/scripts/ecmwf_abiertos.py $FECHA
+      - name: Guardar
+        if: steps.ya.outputs.ya != '1'
+        working-directory: /tmp/od
+        run: |
+          git config user.name "datalab-robot"
+          git config user.email "datalab-robot@users.noreply.github.com"
+          git add ecmwf_od
+          git diff --cached --quiet && { echo "Sin cambios"; exit 0; }
+          git commit -qm "ECMWF Open Data $(date -u +%F) [skip ci]"
+          for i in 1 2 3; do git push -q origin HEAD:ecmwf-abiertos && exit 0; git pull -q --rebase origin ecmwf-abiertos || true; sleep 10; done
+          exit 1
