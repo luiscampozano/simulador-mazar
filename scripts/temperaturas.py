@@ -3,6 +3,8 @@
 3 dic (Luis, en sombra): de la MISMA consulta se guardan también las señales que el Inamhi publica por estación cercana
 (enfriamiento, subida de presión, subida de humedad, ráfaga y ráfaga habitual) y el estado de lluvia de cada ciudad,
 en todas las ciudades públicas (antes solo 13 de la Costa), para estudiar el paso de las tormentas. Solo registro.
+Ojo: el Inamhi solo trae señales cuando ya llueve en alguna estación a ≤ 15 km, y el estado de lluvia solo en ciudades con
+estaciones cada 5 min (unas 10–13 de 34): "lluvia" y "senal" tienen huecos por diseño. Temperatura válida −5 a 45 °C.
 Guarda salida/temperaturas_estado.json por día calendario de Ecuador (00:00–24:00):
   "serie": {ciudad: [["HH:MM", °C, edad, km, n], ...]}
   "lluvia": {ciudad: [["HH:MM", estado, mm/h, tormenta, cola, tendencia, estaciones con lluvia, frescas], ...]}
@@ -35,14 +37,14 @@ def r2(x, n=2):
 def consulta(la, lo):
     """Una sola consulta al Inamhi por ciudad: (temperatura, lluvia, señales por estación). Cada parte puede ser None."""
     try:
-        j = requests.get(f"https://servicios.inamhi.gob.ec/wp-json/inamhi/v1/tiempo-real?lat={la}&lon={lo}", timeout=10).json()
+        j = requests.get(f"https://servicios.inamhi.gob.ec/wp-json/inamhi/v1/tiempo-real?lat={la}&lon={lo}", timeout=(5, 8)).json()
     except Exception:
         return None, None, []
     tv = None
     try:
         t = j.get("temp") or {}
         v, edad = t.get("now_c"), t.get("newest_age_minutes")
-        if v is not None and 5 <= v <= 45 and (edad is None or edad <= 40):
+        if v is not None and -5 <= v <= 45 and (edad is None or edad <= 40):
             tv = [round(v, 1), None if edad is None else round(edad), t.get("km"), t.get("stations")]
     except Exception:
         tv = None
@@ -99,7 +101,7 @@ def main():
         if lv is not None:
             s = E["lluvia"].setdefault(c, [])
             if not s or s[-1][0] != hm: s.append([hm] + lv)
-        for cod, nom, v in sv:   # una estación puede salir en dos ciudades: se guarda una vez por hora
+        for cod, nom, v in sv:   # una estación puede salir en dos ciudades: se guarda una vez por corrida (10 min)
             d = E["senal"].setdefault(cod, {"n": nom, "c": c, "s": []})
             if not d["s"] or d["s"][-1][0] != hm: d["s"].append([hm] + v); n_sen += 1
     json.dump(E, open(ESTADO + ".tmp", "w"), ensure_ascii=False, separators=(",", ":"))
