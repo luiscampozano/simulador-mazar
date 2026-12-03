@@ -1,0 +1,99 @@
+{
+ "fecha": "2026-12-03",
+ "modelo": "gemini-4-argon",
+ "gasto_mes_usd": 0.31,
+ "lote": {
+  "nombre": "batches/avzhwvjqasdbxsue9rqezg4chjhckf9epvxc",
+  "enviado": "2026-12-03T12:21-05:00",
+  "recogido": "2026-12-03T13:56-05:00",
+  "estado_lote": "BATCH_STATE_SUCCEEDED"
+ },
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "sin_mem_coca_real",
+    "nombre": "Sin memoria + río Coca real",
+    "hipotesis": "Combinar la eliminación de la memoria de 48 h (que reduce el error a 1 día un 16 % y a 7 días un 17 %) con el pronóstico del río Coca real desde el día 0 mejora el error a 1 día hacia la meta de 5 cm y reduce el error a 10 y 14 días sin empeorar a 3 ni a 7 días.",
+    "promocion": "luis",
+    "por_que": "En el marcador actual (3 dic), sin_memoria baja el error medio a 1 día de 0,510 a 0,428 m (+16,1 %, mediana 39,3 cm) y a 7 días de 2,496 a 2,072 m (+17,0 %), pero a 14 días empeora ligeramente (5,179 vs 4,881 m, -6,1 %). Por su parte, coca_rio_real mejora a 1 día (0,464 vs 0,510 m, +9,0 %) y corrige el largo plazo: baja el error a 10 días de 4,304 a 3,917 m (+9,0 %) y a 14 días de 4,881 a 4,498 m (+7,8 %). Al unirlos desde el día 0 (sin las piezas de lunes ni el retraso al día 2 de fresca_lunes_coca2), ambas mejoras suman a corto y largo plazo.",
+    "codigo": "def c_sin_mem_coca_real(P, ctx, mod):\n    s = mod.get(\"serieCocaRio\")\n    if not s:\n        return None\n    nueva_coca = list(s)\n    ctx[\"memoria\"] = None\n    ctx[\"serieCoca\"] = nueva_coca\n    return P, ctx, {\"memoria\": None, \"serieCoca\": nueva_coca}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2117.46,
+     2122.84,
+     2122.07
+    ],
+    "candidato_1_7_14": [
+     2117.28,
+     2125.51,
+     2127.23
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieCoca"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "sin_mem_dia_suave_coca_real",
+    "nombre": "Sin memoria + día suave + Coca real",
+    "hipotesis": "Amortiguar a la mitad el patrón semanal de demanda (deltaDia) sobre la combinación de sin memoria y río Coca real suaviza los saltos de despacho entre días laborales y fines de semana, reduciendo el error a 2 y 3 días sin perder la ganancia a 1, 7 y 14 días.",
+    "promocion": "luis",
+    "por_que": "El único punto débil de sin_memoria y de coca_rio_real en el marcador es el plazo de 2 y 3 días (a 3 días el titular tiene 0,924 m, sin_memoria 1,157 m y coca_rio_real 1,133 m). Con la operación actual cerca de la cota crítica y bajo esquemas de cortes, el patrón semanal completo de la demanda introduce oscilaciones bruscas a 48-72 h cuando no está amortiguado por la memoria de 48 h. Reducir deltaDia a la mitad junto con el río Coca real y sin memoria estabiliza el plazo de 3 días mientras conserva el +16 % a 1 día.",
+    "codigo": "def c_sin_mem_dia_suave_coca_real(P, ctx, mod):\n    s = mod.get(\"serieCocaRio\")\n    dd = ctx.get(\"deltaDia\")\n    if not s or not dd:\n        return None\n    nueva_coca = list(s)\n    nuevo_dd = [round(float(x) * 0.5, 1) for x in dd]\n    ctx[\"memoria\"] = None\n    ctx[\"serieCoca\"] = nueva_coca\n    ctx[\"deltaDia\"] = nuevo_dd\n    return P, ctx, {\"memoria\": None, \"serieCoca\": nueva_coca, \"deltaDia\": nuevo_dd}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2117.46,
+     2122.84,
+     2122.07
+    ],
+    "candidato_1_7_14": [
+     2117.34,
+     2125.64,
+     2127.33
+    ],
+    "cambios_mod": [
+     "deltaDia",
+     "memoria",
+     "serieCoca"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "memoria_solo_dia0_mitad",
+    "nombre": "Media memoria solo en el día 0",
+    "hipotesis": "Mantener la mitad de la memoria de 48 h únicamente en el día 0 y anularla desde el día 1 conserva un anclaje suave en las primeras 24 h y elimina el arrastre de corridas viejas que empeora los plazos de 5 y 7 días.",
+    "promocion": "luis",
+    "por_que": "En el marcador, quitar toda la memoria (sin_memoria) mejora el error a 1 día (+16,1 %), a 5 días (1,249 vs 1,341 m, +6,9 %) y a 7 días (2,072 vs 2,496 m, +17,0 %), pero quitarla de golpe en el día 0 desestabiliza los plazos de 2 y 3 días (1,157 vs 0,924 m a 3 días). Aplicar un decaimiento rápido donde el día 0 conserva el 50 % de la corrección de memoria y los días 1 en adelante quedan en 0.0 permite aprovechar la limpieza de sesgo de sin_memoria a mediano plazo mientras amortigua la transición inicial.",
+    "codigo": "def c_memoria_solo_dia0_mitad(P, ctx, mod):\n    mem = ctx.get(\"memoria\")\n    if not isinstance(mem, list) or not mem:\n        return None\n    nueva = [round(float(mem[0]) * 0.5, 2)] + [0.0] * (len(mem) - 1)\n    ctx[\"memoria\"] = nueva\n    return P, ctx, {\"memoria\": nueva}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2117.46,
+     2122.84,
+     2122.07
+    ],
+    "candidato_1_7_14": [
+     2117.23,
+     2122.08,
+     2118.74
+    ],
+    "cambios_mod": [
+     "memoria"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  }
+ ],
+ "estado": "3 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-03-sin_mem_coca_real"
+}
