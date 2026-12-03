@@ -1,0 +1,24 @@
+name: ECMWF Polytope (prueba de acceso)
+# Luis 3 dic 2026: puso la clave del ECMWF como secreto ECMWF_API_KEY. Solo comprueba el acceso a Polytope con el
+# script oficial de ECMWF (ecmwf/ecmwf-weather-skills, Apache 2.0, ptpoint.py --check): lista colecciones y hace
+# una petición mínima. Nunca imprime la clave. Manual; no guarda nada.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Comprobar acceso
+        env:
+          POLYTOPE_USER_KEY: ${{ secrets.ECMWF_API_KEY }}
+          POLYTOPE_USER_EMAIL: ${{ secrets.ECMWF_API_EMAIL }}
+        run: |
+          [ -n "$POLYTOPE_USER_KEY" ] && echo "Clave: presente" || { echo "Clave ECMWF_API_KEY: AUSENTE"; exit 4; }
+          [ -n "$POLYTOPE_USER_EMAIL" ] && echo "Correo: presente" || echo "Correo ECMWF_API_EMAIL: ausente (se prueba solo con la clave)"
+          git clone -q --depth 1 https://github.com/ecmwf/ecmwf-weather-skills /tmp/sk
+          cd /tmp && python3 /tmp/sk/plugins/ecmwf-weather/skills/ecmwf-polytope/scripts/ptpoint.py --check --json; echo "salida: $?"
