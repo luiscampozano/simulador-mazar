@@ -673,6 +673,41 @@ def c_memoria_mitad_y_sesgo50_largo(P, ctx, mod):
 CANDIDATOS["memoria_mitad_y_sesgo50_largo"] = {"f": c_memoria_mitad_y_sesgo50_largo, "promocion": "luis", "origen": "Gemini 2026-11-04", "nombre": "Media memoria + mitad de sesgo desde día 2", "hipotesis": "Reducir la memoria a la mitad en todos los plazos y quitar la mitad del sesgo por plazo únicamente desde el día 2 disminuye el rezago a 1 día sin sobrecorregir mañana y corrige el pesimismo de 3 a 14 días."}
 
 
+def c_sin_mem_otras_sin_coca(P, ctx, mod):
+    ctx["memoria"] = None
+    ctx["otrasPesoRf"] = 0.0
+    return P, ctx, {"memoria": None, "otrasPesoRf": 0.0}
+
+
+CANDIDATOS["sin_mem_otras_sin_coca"] = {"f": c_sin_mem_otras_sin_coca, "promocion": "luis", "origen": "Gemini 2026-12-04", "nombre": "Sin memoria + otras sin Coca", "hipotesis": "Quitar la memoria de 48 h y desvincular del río Coca a las otras centrales sin serie propia conserva la ganancia a 1 día de sin_memoria (+12,4 %) y frena el optimismo de 7 y 14 días sin empeorar a 3 días."}
+
+
+def c_memoria_25_otras_sin_coca(P, ctx, mod):
+    mem = ctx.get("memoria")
+    if not mem:
+        return None
+    nueva = [round(float(x) * 0.25, 2) for x in mem]
+    ctx["memoria"] = nueva
+    ctx["otrasPesoRf"] = 0.0
+    return P, ctx, {"memoria": nueva, "otrasPesoRf": 0.0}
+
+
+CANDIDATOS["memoria_25_otras_sin_coca"] = {"f": c_memoria_25_otras_sin_coca, "promocion": "luis", "origen": "Gemini 2026-12-04", "nombre": "Memoria al 25 % + otras sin Coca", "hipotesis": "Dejar la memoria de 48 h al 25 % y desvincular del río Coca a las otras centrales sin serie propia captura ~75 % de la mejora a 1 día de sin_memoria manteniendo el error a 3 y 14 días dentro de la tolerancia del 5 %."}
+
+
+def c_sin_mem_coca_mitad(P, ctx, mod):
+    a, b = ctx.get("serieCoca"), mod.get("serieCocaRio")
+    if not a or not b:
+        return None
+    s = [round((float(x) + float(y)) / 2.0, 4) for x, y in zip(a, b)]
+    ctx["memoria"] = None
+    ctx["serieCoca"] = s
+    return P, ctx, {"memoria": None, "serieCoca": s}
+
+
+CANDIDATOS["sin_mem_coca_mitad"] = {"f": c_sin_mem_coca_mitad, "promocion": "luis", "origen": "Gemini 2026-12-04", "nombre": "Sin memoria + río Coca a la mitad", "hipotesis": "Combinar la eliminación de la memoria de 48 h con el río Coca a medio camino entre el titular y el pronóstico del río real supera el 10 % de mejora a 1 día y corrige el deterioro de sin_memoria a 2, 3 y 14 días."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})
