@@ -1,0 +1,99 @@
+{
+ "fecha": "2026-12-04",
+ "modelo": "gemini-4-argon",
+ "gasto_mes_usd": 0.413,
+ "lote": {
+  "nombre": "batches/rk96oy001tmx5wp4q82gay4r2nz9u8141jtv",
+  "enviado": "2026-12-04T14:39-05:00",
+  "recogido": "2026-12-04T17:34-05:00",
+  "estado_lote": "BATCH_STATE_SUCCEEDED"
+ },
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "sin_mem_otras_sin_coca",
+    "nombre": "Sin memoria + otras sin Coca",
+    "hipotesis": "Quitar la memoria de 48 h y desvincular del río Coca a las otras centrales sin serie propia conserva la ganancia a 1 día de sin_memoria (+12,4 %) y frena el optimismo de 7 y 14 días sin empeorar a 3 días.",
+    "promocion": "luis",
+    "por_que": "En el marcador de hoy, sin_memoria reduce el error medio a 1 día un 12,4 % (0,423 vs 0,483 m del titular; mediana 36,7 vs 45,4 cm) y un 15,0 % a 7 días (2,111 vs 2,482 m), pero a 3 días empeora un 5,2 % (1,204 vs 1,144 m) y a 14 días un 5,8 % (5,373 vs 5,080 m, con sesgo optimista de +4,19 m). Al fijar otrasPesoRf = 0.0 (como en otras_resto_sin_coca), las hidroeléctricas del Pacífico y del sur no suben artificialmente con las promesas de crecida del río Coca en los días 3 a 14, reduciendo el exceso de optimismo a mediano y largo plazo sin tocar el caudal del día 1.",
+    "codigo": "def c_sin_mem_otras_sin_coca(P, ctx, mod):\n    ctx[\"memoria\"] = None\n    ctx[\"otrasPesoRf\"] = 0.0\n    return P, ctx, {\"memoria\": None, \"otrasPesoRf\": 0.0}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2118.3,
+     2122.6,
+     2119.75
+    ],
+    "candidato_1_7_14": [
+     2117.89,
+     2124.26,
+     2126.14
+    ],
+    "cambios_mod": [
+     "memoria",
+     "otrasPesoRf"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "memoria_25_otras_sin_coca",
+    "nombre": "Memoria al 25 % + otras sin Coca",
+    "hipotesis": "Dejar la memoria de 48 h al 25 % y desvincular del río Coca a las otras centrales sin serie propia captura ~75 % de la mejora a 1 día de sin_memoria manteniendo el error a 3 y 14 días dentro de la tolerancia del 5 %.",
+    "promocion": "luis",
+    "por_que": "Mientras sin_memoria gana +12,4 % a 1 día (0,423 vs 0,483 m) pero roza el límite de tolerancia a 3 días (+5,2 % de error, 1,204 vs 1,144 m) y a 14 días (+5,8 %, 5,373 vs 5,080 m), conservar un 25 % de la memoria amortigua el salto de los días 2–3 sin arrastrar todo el rezago de 48 h (que hoy mete −0,362 m de sesgo a 1 día en el titular). A diferencia de memoria_25_coca_dia2 (que mete el río Coca real desde el día 2, donde coca_rio_real sube el error a 5 días de 1,392 a 1,982 m), aquí se conserva la serie amortiguada del Coca y solo se apaga su acople con las centrales sin serie propia (otrasPesoRf = 0.0).",
+    "codigo": "def c_memoria_25_otras_sin_coca(P, ctx, mod):\n    mem = ctx.get(\"memoria\")\n    if not mem:\n        return None\n    nueva = [round(float(x) * 0.25, 2) for x in mem]\n    ctx[\"memoria\"] = nueva\n    ctx[\"otrasPesoRf\"] = 0.0\n    return P, ctx, {\"memoria\": nueva, \"otrasPesoRf\": 0.0}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2118.3,
+     2122.6,
+     2119.75
+    ],
+    "candidato_1_7_14": [
+     2117.97,
+     2123.67,
+     2124.71
+    ],
+    "cambios_mod": [
+     "memoria",
+     "otrasPesoRf"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "sin_mem_coca_mitad",
+    "nombre": "Sin memoria + río Coca a la mitad",
+    "hipotesis": "Combinar la eliminación de la memoria de 48 h con el río Coca a medio camino entre el titular y el pronóstico del río real supera el 10 % de mejora a 1 día y corrige el deterioro de sin_memoria a 2, 3 y 14 días.",
+    "promocion": "luis",
+    "por_que": "Por separado, sin_memoria baja el error a 1 día de 0,483 a 0,423 m (+12,4 %) y coca_mitad mejora todos los plazos críticos frente al titular: a 2 días 0,807 vs 0,949 m (+15,0 %), a 3 días 1,112 vs 1,144 m (+2,8 %), a 7 días 2,372 vs 2,482 m (+4,4 %) y a 14 días 4,916 vs 5,080 m (+3,2 %). A diferencia de sin_mem_coca_real (que usa el río real entero y sufre el deterioro de coca_rio_real a 5 días: 1,982 vs 1,392 m del titular), usar la mezcla a la mitad suaviza la transición de los días 2–3 y frena el sesgo optimista de sin_memoria a 14 días (+4,19 m).",
+    "codigo": "def c_sin_mem_coca_mitad(P, ctx, mod):\n    a, b = ctx.get(\"serieCoca\"), mod.get(\"serieCocaRio\")\n    if not a or not b:\n        return None\n    s = [round((float(x) + float(y)) / 2.0, 4) for x, y in zip(a, b)]\n    ctx[\"memoria\"] = None\n    ctx[\"serieCoca\"] = s\n    return P, ctx, {\"memoria\": None, \"serieCoca\": s}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2118.3,
+     2122.6,
+     2119.75
+    ],
+    "candidato_1_7_14": [
+     2117.98,
+     2124.95,
+     2125.88
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieCoca"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  }
+ ],
+ "estado": "3 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-04-sin_mem_otras_sin_coca"
+}
