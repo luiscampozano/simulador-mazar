@@ -6187,6 +6187,80 @@ _cand_3nov("techo_complejo_paute", c_techo_complejo_paute, "Techo del complejo P
            "titular ya viene optimista. Días 15–30 sin techo (el turbinado del titular solo se guarda hasta el día 14).", origen=_OR_C3D)
 
 
+
+# ───────────── Ideas de los cerebros del 4 dic (auditor 4 dic; aprobación permanente de Luis, 7 nov) ─────────────
+_OR_C4D = "cerebro 2026-12-04"
+_CONV_A, _CONV_B, _CONV_COTA = 2.1, 0.053, 2125.0   # líder de Mazar 4 dic: ajuste del residuo de balance_crecida (11 oct–3 dic), CONGELADO 2026-12-04
+
+
+def _qturb_reciente(hoy, n=7):
+    """Mediana del caudal turbinado de Mazar (m³/s) de los últimos n días YA CERRADOS (laboratorio/balance_crecida.json, Celec diario
+    con la conversión del modelo). Sin datos del futuro: solo días anteriores a hoy."""
+    bc = _leer(F_BALANCE_CRECIDA, {}) or {}
+    fs = [f for f in (bc.get("dias") or []) if str(f.get("dia", "")) < hoy and isinstance(f.get("q_turb"), (int, float))][-n:]
+    try:   # revisor 4 dic: si el Celec diario dejó de llegar, no se mide con turbinados viejos
+        if not fs or (datetime.fromisoformat(hoy).date() - datetime.fromisoformat(str(fs[-1]["dia"])).date()).days > 3:
+            return None
+    except Exception:
+        return None
+    xs = [float(f["q_turb"]) for f in fs]
+    return statistics.median(xs) if len(xs) >= 4 else None
+
+
+def c_conversion_cota_baja(P, ctx, mod):
+    """Líder de Mazar 4 dic ('conversion_cota_baja'): con la cota de la corrida bajo 2.125 m, a la entrada de cada día se le restan
+    2,1 + 0,053 × turbinado de Mazar (m³/s), el faltante sistemático del balance diario de Celec con la conversión del modelo
+    (balance_crecida: residuo mediano −0,11 m/día en 30 días, estable en las dos mitades). El turbinado es la mediana de los 7 días
+    cerrados previos (no el de cada día proyectado; si el último tiene > 3 días, no se mide). La resta a la entrada se divide por
+    1 + kms·beta/(kmz + kms) porque esa entrada también alimenta la cuenca intermedia: así el faltante sobre Mazar es el del
+    registro (revisor 4 dic). En las bajadas el autoajuste (kA) escala la resta. Parámetros CONGELADOS el 2026-12-04. Si la cota
+    está en 2.125 m o más, o hay un manual del Paute activo, no se mide."""
+    s = ctx.get("serieMazar"); q0 = float(P.get("qMazar") or 0)
+    try:
+        cota = float(mod.get("_cota_obs") or ctx.get("cota"))
+    except (TypeError, ValueError):
+        return None
+    ts = str(mod.get("_ts") or "")
+    if not s or q0 <= 0 or len(ts) < 10 or cota >= _CONV_COTA:
+        return None
+    if str(P.get("wPaute", "auto")) != "auto":
+        return None                                   # revisor 4 dic: con un manual activo el motor no usa serieMazar
+    qt = _qturb_reciente(ts[:10])
+    par = mod.get("_par") or {}
+    k_mw = _kmz(ctx, mod)
+    try:
+        kms, beta = float(par["k_molino_sopladora"]), float(par["beta_cuenca_intermedia"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if qt is None or not k_mw or kms <= 0:
+        return None
+    dq_mazar = _CONV_A + _CONV_B * qt
+    # revisor 4 dic: en el motor la entrada también alimenta la cuenca intermedia (beta × qin); al bajarla, Mazar turbina
+    # kms·beta/(kmz+kms) más por cada m³/s. Se compensa para que el faltante sobre MAZAR sea 2,1 + 0,053 × turbinado.
+    dq = dq_mazar / (1.0 + kms * beta / (k_mw + kms))
+    nueva = [round(max(0.0, float(x or 0) - dq / q0), 4) for x in s]
+    ctx["serieMazar"] = nueva
+    # descuento_m3s, faltante_mazar_m3s y qturb_ref: solo diagnóstico (modelo.js no los lee)
+    return P, ctx, {"serieMazar": nueva, "descuento_m3s": round(dq, 2), "faltante_mazar_m3s": round(dq_mazar, 2), "qturb_ref": round(qt, 2)}
+
+
+def c_conversion_sin_autoajuste(P, ctx, mod):
+    """conversion_cota_baja + sin_autoajuste (líder 4 dic: el autoajuste puede tapar el mismo faltante). Estricta."""
+    return _combinar(P, ctx, mod, c_conversion_cota_baja, c_sin_autoajuste)
+
+
+_cand_3nov("conversion_cota_baja", c_conversion_cota_baja, "Faltante del balance de Mazar con la cota baja (2,1 + 0,053 × turbinado)",
+           "Cerebro de Mazar 4 dic: el balance diario de Celec con la conversión del modelo deja un faltante sistemático (balance_crecida, "
+           "residuo mediano −0,11 m/día en 30 días, igual con y sin crecida: es de conversión, no de crecida). Con la cota bajo 2.125 m se "
+           "resta a Mazar cada día 2,1 + 0,053 × turbinado medio de Mazar de los 7 días cerrados previos (≈ 3,8 m³/s hoy; a la "
+           "entrada se le quita ≈ 2,7 para compensar la cuenca intermedia; parámetros congelados el 4 dic; en las bajadas el autoajuste la escala). El líder esperaba +5 % a 7 días (el titular sobrestima la cota a 7 días, sesgo +1,7 m); "
+           "aquí espera +3 % a 7 días. Reparo de Gemini: a 1–3 días el titular ya subestima (sesgo −0,36 a −0,96 m), así que puede "
+           "empeorar los plazos cortos. Variante del retador (residuo −0,047 − 0,0012 × turbinado, en m/día) = misma forma.", origen=_OR_C4D)
+_cand_3nov("conversion_sin_autoajuste", c_conversion_sin_autoajuste, "Faltante del balance con la cota baja + sin autoajuste",
+           "Cerebro de Mazar 4 dic: conversion_cota_baja + sin_autoajuste (2 piezas, las dos ya en sombra por separado): el autoajuste "
+           "puede estar tapando el mismo faltante y sumarlos lo contaría dos veces. Reparo de Gemini: el autoajuste solo actúa en las "
+           "bajadas, así que mientras Mazar sube es igual a conversion_cota_baja. Espera +3 % a 7 días (el líder: +6 %).", origen=_OR_C4D)
+
 # ───────────── Registros (solo medida, nunca tocan el número) ─────────────
 F_REGION_PROY = os.path.join(DIR, "region_proyeccion.json")
 F_BALANCE_CRECIDA = os.path.join(DIR, "balance_crecida.json")
