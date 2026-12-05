@@ -1,0 +1,98 @@
+{
+ "fecha": "2026-12-05",
+ "modelo": "gemini-4-argon",
+ "gasto_mes_usd": 0.515,
+ "lote": {
+  "nombre": "batches/259g2w7q6bp7ijo6mzt93kc0dcm9gy40mqfe",
+  "enviado": "2026-12-05T14:38-05:00",
+  "recogido": "2026-12-05T17:21-05:00",
+  "estado_lote": "BATCH_STATE_SUCCEEDED"
+ },
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "patron_original",
+    "nombre": "Patrón semanal original (sin suavizar)",
+    "hipotesis": "Restaurar el patrón semanal completo de demanda sobre el nuevo titular (que ya incluye el río Coca real) corrige el empeoramiento a 2 y 3 días causado por reducir el efecto del día de la semana a la mitad.",
+    "promocion": "auto",
+    "por_que": "El 4 de diciembre pasó a titular `dia_semana_suave_coca_real`, por lo que el titular actual tiene `deltaDia` multiplicado por 0,5 y `serieCocaRio`. Como anotó el auditor en IDEAS.md, suavizar `deltaDia` empeora los plazos de 2 a 3 días (el titular tiene error medio de 1,328 m a 3 días frente a 0,858 m de `coca_rio_real` solo). Multiplicar `deltaDia` por 2,0 sobre el titular actual recupera exactamente `coca_rio_real` con el patrón de demanda íntegro.",
+    "codigo": "def c_patron_original(P, ctx, mod):\n    dd = ctx.get(\"deltaDia\")\n    if not dd:\n        return None\n    v = [round(float(x) * 2.0, 1) for x in dd]\n    ctx[\"deltaDia\"] = v\n    return P, ctx, {\"deltaDia\": v}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2120.6,
+     2123.76,
+     2119.79
+    ],
+    "candidato_1_7_14": [
+     2120.63,
+     2123.61,
+     2119.65
+    ],
+    "cambios_mod": [
+     "deltaDia"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "sin_mem_patron_orig",
+    "nombre": "Sin memoria + patrón semanal original",
+    "hipotesis": "Quitar la memoria de 48 h y restaurar el patrón semanal completo sobre el nuevo titular elimina tanto el rezago de corto plazo como la subestimación de los cambios de día de la semana a 1–3 días.",
+    "promocion": "luis",
+    "por_que": "Con el cambio de titular del 4 de diciembre, cualquier candidato que no toque `deltaDia` hereda el patrón semanal reducido a la mitad. En el marcador actual (5 dic), `sin_memoria` logra una mediana de 0,331 m a 1 día (vs 0,376 m del titular) y un error medio de 2,279 m a 7 días (vs 2,610 m), mientras que `coca_rio_real` sin el patrón suavizado reduce el error a 3 días de 1,328 a 0,858 m. Este candidato evalúa la unión limpia de `sin_memoria` y `coca_rio_real` con el patrón semanal sin recortar.",
+    "codigo": "def c_sin_mem_patron_orig(P, ctx, mod):\n    dd = ctx.get(\"deltaDia\")\n    if not dd:\n        return None\n    v = [round(float(x) * 2.0, 1) for x in dd]\n    ctx[\"deltaDia\"] = v\n    ctx[\"memoria\"] = None\n    return P, ctx, {\"deltaDia\": v, \"memoria\": None}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2120.6,
+     2123.76,
+     2119.79
+    ],
+    "candidato_1_7_14": [
+     2121.29,
+     2126.63,
+     2124.23
+    ],
+    "cambios_mod": [
+     "deltaDia",
+     "memoria"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "mem_mitad_patron_orig",
+    "nombre": "Media memoria + patrón semanal original",
+    "hipotesis": "Reducir la memoria de 48 h a la mitad y restaurar el patrón semanal completo sobre el nuevo titular disminuye el rezago a 1 día conservando el acierto a 2 y 3 días del patrón sin suavizar.",
+    "promocion": "luis",
+    "por_que": "El nuevo titular (`dia_semana_suave_coca_real`) ya aplica `serieCocaRio`, pero al tener `deltaDia` a la mitad sube el error medio a 2 y 3 días a 0,827 y 1,328 m (frente a 0,626 y 0,858 m con el patrón entero). Al mismo tiempo, las verificaciones recientes a 1 día muestran un error por rezago de −0,40 a −0,75 m durante la subida de cota del 4–5 de diciembre. Reducir la memoria al 50 % y restaurar `deltaDia` × 2,0 ataca ambos problemas a la vez sobre la nueva línea base.",
+    "codigo": "def c_mem_mitad_patron_orig(P, ctx, mod):\n    mem = ctx.get(\"memoria\")\n    dd = ctx.get(\"deltaDia\")\n    if not mem or not dd:\n        return None\n    v_dd = [round(float(x) * 2.0, 1) for x in dd]\n    v_mem = [round(float(x) * 0.5, 2) for x in mem]\n    ctx[\"deltaDia\"] = v_dd\n    ctx[\"memoria\"] = v_mem\n    return P, ctx, {\"deltaDia\": v_dd, \"memoria\": v_mem}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2120.6,
+     2123.76,
+     2119.79
+    ],
+    "candidato_1_7_14": [
+     2120.96,
+     2125.15,
+     2122.02
+    ],
+    "cambios_mod": [
+     "deltaDia",
+     "memoria"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  }
+ ],
+ "estado": "3 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-05-patron_original"
+}
