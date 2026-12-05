@@ -673,6 +673,31 @@ def c_memoria_mitad_y_sesgo50_largo(P, ctx, mod):
 CANDIDATOS["memoria_mitad_y_sesgo50_largo"] = {"f": c_memoria_mitad_y_sesgo50_largo, "promocion": "luis", "origen": "Gemini 2026-11-04", "nombre": "Media memoria + mitad de sesgo desde día 2", "hipotesis": "Reducir la memoria a la mitad en todos los plazos y quitar la mitad del sesgo por plazo únicamente desde el día 2 disminuye el rezago a 1 día sin sobrecorregir mañana y corrige el pesimismo de 3 a 14 días."}
 
 
+# ---- Segundo auditor Gemini, lote del 4 dic (recogido 17:34; revisado por el auditor Claude el 5 dic con el revisor Claude
+# independiente: APROBADO CON CAMBIOS → armados con piezas existentes para heredar el guardia de otrasRios; sin_mem_coca_mitad
+# RECHAZADO: con el titular actual (serieCoca = río real) es idéntico a sin_memoria).
+def c_sin_mem_otras_sin_coca(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_sin_memoria, c_otras_resto_sin_coca)
+
+
+def c_memoria_25_otras_sin_coca(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_memoria_25, c_otras_resto_sin_coca)
+
+
+CANDIDATOS["sin_mem_otras_sin_coca"] = {"f": c_sin_mem_otras_sin_coca, "promocion": "luis", "origen": "Gemini 2026-12-04",
+    "nombre": "Sin memoria + otras sin Coca",
+    "hipotesis": "Gemini 4 dic, cifras corregidas por el auditor el 5 dic (marcador 14:00, titular dia_semana_suave_coca_real): "
+                 "sin_memoria empata a 1 día (−0,1 %), gana +12,7 % a 7 días y pierde −5,7 % a 14 días; otras_resto_sin_coca "
+                 "pierde (−8,2 % a 1 día, −10,5 % a 7). Hipótesis: desacoplar del río Coca a las otras centrales sin serie propia "
+                 "frena el optimismo de sin_memoria a 14 días sin perder su ganancia a 7. A 1 día no se espera ganancia "
+                 "(espera +0 % a 1 día, +5 % a 7 días)."}
+CANDIDATOS["memoria_25_otras_sin_coca"] = {"f": c_memoria_25_otras_sin_coca, "promocion": "luis", "origen": "Gemini 2026-12-04",
+    "nombre": "Memoria al 25 % + otras sin Coca",
+    "hipotesis": "Gemini 4 dic, corregida por el auditor el 5 dic: memoria al 25 % (pieza memoria_25) + otras centrales sin el "
+                 "acople al río Coca (otras_resto_sin_coca). Llegar al 10 % a 1 día es improbable (sin_memoria hoy empata con el "
+                 "titular); se mide si amortigua los días 2–3 y 14 frente a sin_mem_otras_sin_coca (espera +0 % a 1 día, +3 % a 7)."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})
