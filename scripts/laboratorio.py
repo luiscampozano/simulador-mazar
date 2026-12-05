@@ -698,6 +698,46 @@ CANDIDATOS["memoria_25_otras_sin_coca"] = {"f": c_memoria_25_otras_sin_coca, "pr
                  "titular); se mide si amortigua los días 2–3 y 14 frente a sin_mem_otras_sin_coca (espera +0 % a 1 día, +3 % a 7)."}
 
 
+def c_patron_original(P, ctx, mod):
+    dd = ctx.get("deltaDia")
+    if not dd:
+        return None
+    v = [round(float(x) * 2.0, 1) for x in dd]
+    ctx["deltaDia"] = v
+    return P, ctx, {"deltaDia": v}
+
+
+CANDIDATOS["patron_original"] = {"f": c_patron_original, "promocion": "auto", "origen": "Gemini 2026-12-05", "nombre": "Patrón semanal original (sin suavizar)", "hipotesis": "Restaurar el patrón semanal completo de demanda sobre el nuevo titular (que ya incluye el río Coca real) corrige el empeoramiento a 2 y 3 días causado por reducir el efecto del día de la semana a la mitad."}
+
+
+def c_sin_mem_patron_orig(P, ctx, mod):
+    dd = ctx.get("deltaDia")
+    if not dd:
+        return None
+    v = [round(float(x) * 2.0, 1) for x in dd]
+    ctx["deltaDia"] = v
+    ctx["memoria"] = None
+    return P, ctx, {"deltaDia": v, "memoria": None}
+
+
+CANDIDATOS["sin_mem_patron_orig"] = {"f": c_sin_mem_patron_orig, "promocion": "luis", "origen": "Gemini 2026-12-05", "nombre": "Sin memoria + patrón semanal original", "hipotesis": "Quitar la memoria de 48 h y restaurar el patrón semanal completo sobre el nuevo titular elimina tanto el rezago de corto plazo como la subestimación de los cambios de día de la semana a 1–3 días."}
+
+
+def c_mem_mitad_patron_orig(P, ctx, mod):
+    mem = ctx.get("memoria")
+    dd = ctx.get("deltaDia")
+    if not mem or not dd:
+        return None
+    v_dd = [round(float(x) * 2.0, 1) for x in dd]
+    v_mem = [round(float(x) * 0.5, 2) for x in mem]
+    ctx["deltaDia"] = v_dd
+    ctx["memoria"] = v_mem
+    return P, ctx, {"deltaDia": v_dd, "memoria": v_mem}
+
+
+CANDIDATOS["mem_mitad_patron_orig"] = {"f": c_mem_mitad_patron_orig, "promocion": "luis", "origen": "Gemini 2026-12-05", "nombre": "Media memoria + patrón semanal original", "hipotesis": "Reducir la memoria de 48 h a la mitad y restaurar el patrón semanal completo sobre el nuevo titular disminuye el rezago a 1 día conservando el acierto a 2 y 3 días del patrón sin suavizar."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})
