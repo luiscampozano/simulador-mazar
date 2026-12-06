@@ -698,6 +698,53 @@ CANDIDATOS["memoria_25_otras_sin_coca"] = {"f": c_memoria_25_otras_sin_coca, "pr
                  "titular); se mide si amortigua los días 2–3 y 14 frente a sin_mem_otras_sin_coca (espera +0 % a 1 día, +3 % a 7)."}
 
 
+def c_dia_semana_normal(P, ctx, mod):
+    dd = ctx.get("deltaDia")
+    if not dd or not isinstance(dd, list):
+        return None
+    nuevo = [round(float(x) * 2.0, 1) for x in dd]
+    ctx["deltaDia"] = nuevo
+    return P, ctx, {"deltaDia": nuevo}
+
+
+CANDIDATOS["dia_semana_normal"] = {"f": c_dia_semana_normal, "promocion": "auto", "origen": "Gemini 2026-12-06", "nombre": "Patrón semanal original (sin suavizar)", "hipotesis": "Restaurar el 100 % del patrón semanal de demanda (revirtiendo el suavizado a la mitad del nuevo titular) reduce el error medio a 1 y 3 días al devolver la caída completa de demanda de los fines de semana."}
+
+
+def c_dia_semana_normal_sin_mem(P, ctx, mod):
+    dd = ctx.get("deltaDia")
+    if not dd or not isinstance(dd, list):
+        return None
+    nuevo = [round(float(x) * 2.0, 1) for x in dd]
+    ctx["deltaDia"] = nuevo
+    ctx["memoria"] = None
+    return P, ctx, {"deltaDia": nuevo, "memoria": None}
+
+
+CANDIDATOS["dia_semana_normal_sin_mem"] = {"f": c_dia_semana_normal_sin_mem, "promocion": "luis", "origen": "Gemini 2026-12-06", "nombre": "Patrón semanal original + sin memoria", "hipotesis": "Combinar la restauración del patrón semanal completo (100 %) con la eliminación de la memoria de 48 h baja el error a 1, 3 y 7 días al quitar a la vez el rezago de las corridas previas y la sobreestimación de demanda en fin de semana."}
+
+
+def c_memoria_mitad_paute_descuento_largo(P, ctx, mod):
+    mem = ctx.get("memoria")
+    bruta = mod.get("serieMazarBruta")
+    actual = ctx.get("serieMazar")
+    if not mem or not bruta or not actual:
+        return None
+    nueva_mem = [round(float(x) * 0.5, 2) for x in mem]
+    f = 0.43
+    nueva_mazar = []
+    for i, (a, b) in enumerate(zip(actual, bruta)):
+        if i >= 3 and b > 1.0:
+            nueva_mazar.append(round(1.0 + (float(b) - 1.0) * f, 4))
+        else:
+            nueva_mazar.append(a)
+    ctx["memoria"] = nueva_mem
+    ctx["serieMazar"] = nueva_mazar
+    return P, ctx, {"memoria": nueva_mem, "serieMazar": nueva_mazar}
+
+
+CANDIDATOS["memoria_mitad_paute_descuento_largo"] = {"f": c_memoria_mitad_paute_descuento_largo, "promocion": "luis", "origen": "Gemini 2026-12-06", "nombre": "Media memoria + descuento del Paute desde el día 3", "hipotesis": "Reducir la memoria de 48 h a la mitad y limitar desde el día 3 la subida prometida por la lluvia en el Paute a un factor de 0,43 reduce el rezago a 1–3 días y corrige el sesgo optimista de +1,20 m a 7 días y +4,85 m a 14 días."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})
