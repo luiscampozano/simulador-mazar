@@ -838,6 +838,8 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     except Exception as e: log(f"Laboratorio: region_proyeccion no se guardó: {e}")
     try: _registrar_balance_crecida(ts, par, log)   # cerebro 3 dic: residuo del balance de Celec con la conversión del modelo (solo registro)
     except Exception as e: log(f"Laboratorio: balance_crecida no se guardó: {e}")
+    try: _registrar_lluvia_hasta_corrida(ts, log)   # cerebro e investigador 6 dic: lluvia de las 6/12 h ya cerradas en el Paute (solo registro)
+    except Exception as e: log(f"Laboratorio: lluvia_hasta_corrida no se guardó: {e}")
     reg = _leer(F_PRED, {"corridas": []})
     reg["corridas"] = [x for x in reg["corridas"] if x["ts"] != ts] + [
         {"ts": ts, "cota": datos["cota"], "tray": tray, "rasgos": _rasgos(P, ctx, mod, datos)}]
@@ -6439,3 +6441,115 @@ def _registrar_balance_crecida(ts, par, log=print):
     r = out["resumen_30d"]
     log(f"Laboratorio: balance_crecida (30 días): residuo mediano {(r['todos'] or {}).get('mediana_m')} m; con crecida "
         f"{(r['crecida_q_ge_1_5_med7'] or {}).get('mediana_m')} m")
+
+
+# ───────────── Ideas de los cerebros del 6 dic (auditor 6 dic; aprobación permanente de Luis, 7 nov) ─────────────
+_OR_C6D = "cerebro 2026-12-06"
+_RCB_REF, _RCB_MIN, _RCB_MAX = 30.0, 0.8, 1.5   # líder de Mazar 6 dic (ref 30 m³/s, 0,8–2,0); tope 1,5 por el reparo de Gemini Neon. CONGELADO 2026-12-06
+
+
+def c_respuesta_caudal_base(P, ctx, mod):
+    """Líder de Mazar 6 dic ('respuesta_caudal_base'): la misma lluvia sube más el caudal con la cuenca mojada (27,0 mm el 30 nov
+    dieron +28 m³/s con base 21–26; 27,4 mm el 4 dic dieron +57 con base 40–55). Días 0–2: la subida prometida por la lluvia
+    (serie bruta del robot, solo donde b > 1) se escala con f = Qbase/30 recortado a [0,8; 1,5], con Qbase = media del caudal
+    Celec de los 3 días cerrados previos. Reparo de Gemini Neon (duplicaba ajuste_paute hasta 2,13×): f REEMPLAZA al factor
+    ajuste_paute en esos días (no se multiplican) y el tope baja de 2,0 a 1,5. Días 3+ y días sin subida: como el titular.
+    Si el Celec diario tiene más de 3 días de atraso o hay un manual del Paute activo, no se mide. CONGELADO 2026-12-06."""
+    bruta, s = mod.get("serieMazarBruta"), ctx.get("serieMazar")
+    ts = str(mod.get("_ts") or "")
+    if not bruta or not s or len(ts) < 10 or str(P.get("wPaute", "auto")) != "auto":
+        return None
+    hoy = ts[:10]
+    cel = [(k, v) for k, v in _celec_dias(10) if k < hoy and isinstance((v or {}).get("q"), (int, float))][-3:]
+    try:
+        if len(cel) < 3 or (datetime.fromisoformat(hoy).date() - datetime.fromisoformat(cel[-1][0]).date()).days > 3:
+            return None
+    except Exception:
+        return None
+    qbase = sum(float(v["q"]) for _, v in cel) / 3.0
+    f = max(_RCB_MIN, min(_RCB_MAX, qbase / _RCB_REF))
+    serie = list(s)
+    for d in range(min(3, len(serie), len(bruta))):
+        b = float(bruta[d] or 0)
+        if b > 1:
+            serie[d] = round(1 + (b - 1) * f, 4)
+    if max(abs(float(a or 0) - float(b or 0)) for a, b in zip(serie, s)) < 0.002:
+        return None
+    ctx["serieMazar"] = serie
+    return P, ctx, {"serieMazar": serie, "qbase_3d": round(qbase, 2), "f_caudal_base": round(f, 3)}
+
+
+_cand_3nov("respuesta_caudal_base", c_respuesta_caudal_base, "Lluvia × caudal base (cuenca mojada), días 1–2",
+           "Cerebro de Mazar 6 dic (líder Opus): con la cuenca mojada la misma lluvia sube más el caudal. Días 0–2, la subida prometida "
+           "por la lluvia se escala con f = Qbase/30 en [0,8; 1,5] (Qbase = media Celec de los 3 días cerrados previos), en vez del "
+           "factor ajuste_paute (reparo de Gemini Neon: no multiplicar los dos). Elegida mirando dos casos (30 nov: f 0,79; 4 dic: 1,63): "
+           "sesgo de selección declarado. Revisor independiente: el modelo del robot (serie_caudal_paute) ya es log-lineal en el caudal "
+           "previo, así que la subida en m³/s ya crece con la base (30 nov ×2,1–2,4; 4 dic ×2,0–2,5: misma subida relativa); escalar "
+           "por Qbase puede contar dos veces la base. Solo actúa en los días 1–2 (el día 0 vale 1). Prueba barata: espera 0 % a 1 día "
+           "(puede perder). CONGELADO 2026-12-06.", origen=_OR_C6D)
+
+
+F_LLUVIA_CORRIDA = os.path.join(DIR, "lluvia_hasta_corrida.json")
+
+
+def _registrar_lluvia_hasta_corrida(ts, log=print):
+    """Cerebro de Mazar 6 dic ('lluvia_12h_cuenca') + investigador 6 dic ('registro_lluvia_hasta_corrida'). Solo registro: en cada
+    corrida guarda la lluvia horaria de las 6 y 12 h YA CERRADAS antes de la hora de la corrida en los 2 puntos del Paute del robot
+    (Open-Meteo, past_days=1: es modelo/análisis, no medición; queda congelada a la hora de la corrida). No toca trayectorias.
+    Para cruzarla después con el error a 1 día (laboratorio/predicciones.json). Una sola consulta con 10 s de espera."""
+    import urllib.request
+    url = ("https://api.open-meteo.com/v1/forecast?latitude=-2.75,-2.55&longitude=-78.85,-78.60&hourly=precipitation"
+           "&past_days=1&forecast_days=1&timezone=America%2FGuayaquil")
+    j = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "DataLab Ec"}), timeout=10).read())
+    j = j if isinstance(j, list) else [j]
+    t0 = datetime.fromisoformat(str(ts)[:16]).replace(minute=0, tzinfo=None)
+    pts = []
+    for loc in j:
+        h = loc.get("hourly") or {}
+        # en Open-Meteo, la lluvia de la hora T es la de (T − 1 h, T]: cerrada si T ≤ hora de la corrida
+        xs = [v for t, v in zip(h.get("time") or [], h.get("precipitation") or []) if datetime.fromisoformat(t) <= t0]
+        if len(xs) >= 12:   # revisor: alineado por hora; los None no corren la ventana (cuentan 0 y se anotan)
+            pts.append({"l6": round(sum(float(v or 0) for v in xs[-6:]), 2), "l12": round(sum(float(v or 0) for v in xs[-12:]), 2),
+                        "horas_sin_dato": sum(1 for v in xs[-12:] if v is None)})
+    if not pts:
+        return
+    R = _leer(F_LLUVIA_CORRIDA, {}) or {}
+    filas = [f for f in (R.get("filas") or []) if f.get("ts") != ts]
+    filas.append({"ts": ts, "lluvia_6h_mm": round(sum(p["l6"] for p in pts) / len(pts), 2),
+                  "lluvia_12h_mm": round(sum(p["l12"] for p in pts) / len(pts), 2), "n_puntos": len(pts), "puntos": pts,
+                  "consulta": datetime.now().isoformat(timespec="minutes")})
+    out = {"que_es": ("Lluvia de las 6 y 12 h ya cerradas antes de cada corrida en la cuenca alta del Paute (media de 2 puntos, "
+                      "Open-Meteo past_days=1, modelo por defecto best_match, no el ecmwf_ifs025 de la serie del robot; modelo, no medición; "
+                      "ts = hora de la cota de Celec, consulta = hora real). Solo registro (cerebro e investigador 6 dic): se cruza después "
+                      "con el error a 1 día. Sin ajuste hasta tener eventos."),
+           "actualizado": ts, "filas": sorted(filas, key=lambda f: f["ts"])[-1500:]}
+    _escribir(F_LLUVIA_CORRIDA, out, compacto=True)
+
+
+# ───────────── Propuestas de Gemini del 5 dic (auditor 6 dic; revisor Claude independiente: 2 APROBADOS CON CAMBIOS, 1 RECHAZADO) ─────────────
+def c_patron_original(P, ctx, mod):
+    """Gemini 5 dic: patrón semanal entero sobre el titular actual. OJO: el ×2 deshace el ×0,5 de dia_semana_suave_coca_real
+    (promovido); solo es correcto mientras ese id siga en titular.json antes que este (si se quita, el patrón quedaría al doble)."""
+    dd = ctx.get("deltaDia")
+    if not dd:
+        return None
+    v = [round(float(x) * 2.0, 1) for x in dd]
+    ctx["deltaDia"] = v
+    return P, ctx, {"deltaDia": v}
+
+
+CANDIDATOS["patron_original"] = {"f": c_patron_original, "promocion": "auto", "origen": "Gemini 2026-12-05", "nombre": "Patrón semanal original (sin suavizar)",
+    "hipotesis": "Gemini 5 dic: sobre el titular actual (Coca real + patrón a la mitad), el patrón semanal entero (×2, ±0,1 MW del "
+                 "original) corrige los errores a 2–3 días. Revisor: es lo que calculaba coca_rio_real antes del 4 dic (hoy coca_rio_real "
+                 "= titular); las cifras de Gemini (0,86 vs 1,33 m a 3 días) mezclan titulares, no son pareadas. coca_rio_real iba "
+                 "−1,1 % pareado a 1 día: espera 0 % a 1 día y +3 % a 3 días (probable solo medida)."}
+
+
+def c_sin_mem_patron_orig(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_sin_memoria, c_patron_original)
+
+
+CANDIDATOS["sin_mem_patron_orig"] = {"f": c_sin_mem_patron_orig, "promocion": "luis", "origen": "Gemini 2026-12-05", "nombre": "Sin memoria + patrón semanal original",
+    "hipotesis": "Gemini 5 dic: sin memoria de 48 h + patrón semanal entero sobre el titular (armado con _combinar de c_sin_memoria y "
+                 "c_patron_original, revisor). Es lo que calculaba sin_mem_coca_real antes del 4 dic (hoy = sin_memoria). Revisor: "
+                 "sin_memoria va −0,2 % pareado a 1 día y sin_mem_coca_real −9,4 % (46 casos): espera −3 % a 1 día; se mide 3–14 días."}
