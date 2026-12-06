@@ -1,0 +1,98 @@
+{
+ "fecha": "2026-12-06",
+ "modelo": "gemini-4-argon",
+ "gasto_mes_usd": 0.619,
+ "lote": {
+  "nombre": "batches/rfv80nbtdh7ouug55a5t5hqtyh9antrncjfj",
+  "enviado": "2026-12-06T14:38-05:00",
+  "recogido": "2026-12-06T17:24-05:00",
+  "estado_lote": "BATCH_STATE_SUCCEEDED"
+ },
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "dia_semana_normal",
+    "nombre": "Patrón semanal original (sin suavizar)",
+    "hipotesis": "Restaurar el 100 % del patrón semanal de demanda (revirtiendo el suavizado a la mitad del nuevo titular) reduce el error medio a 1 y 3 días al devolver la caída completa de demanda de los fines de semana.",
+    "promocion": "auto",
+    "por_que": "El nuevo titular desde el 4 dic (dia_semana_suave_coca_real) redujo deltaDia a la mitad, pero en el marcador actual el titular subestima fuerte la cota a corto plazo (sesgo −0,41 m a 1 día y −1,34 m a 3 días; recientes_1d de −0,92 a −1,23 m en sábado). Además, coca_rio_real (que equivale exactamente a tener el río Coca real del titular pero con el patrón semanal al 100 %) tiene hoy 28 % menos error a 3 días (0,958 vs 1,336 m) y menor mediana a 1 día (0,374 vs 0,430 m). Multiplicar deltaDia por 2 prueba limpio el patrón completo sobre el nuevo titular.",
+    "codigo": "def c_dia_semana_normal(P, ctx, mod):\n    dd = ctx.get(\"deltaDia\")\n    if not dd or not isinstance(dd, list):\n        return None\n    nuevo = [round(float(x) * 2.0, 1) for x in dd]\n    ctx[\"deltaDia\"] = nuevo\n    return P, ctx, {\"deltaDia\": nuevo}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2123.2,
+     2128.97,
+     2127.18
+    ],
+    "candidato_1_7_14": [
+     2123.2,
+     2128.87,
+     2127.1
+    ],
+    "cambios_mod": [
+     "deltaDia"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "dia_semana_normal_sin_mem",
+    "nombre": "Patrón semanal original + sin memoria",
+    "hipotesis": "Combinar la restauración del patrón semanal completo (100 %) con la eliminación de la memoria de 48 h baja el error a 1, 3 y 7 días al quitar a la vez el rezago de las corridas previas y la sobreestimación de demanda en fin de semana.",
+    "promocion": "luis",
+    "por_que": "Con el nuevo titular, sin_memoria baja la mediana a 1 día de 0,430 a 0,367 m, el error medio a 3 días de 1,336 a 1,019 m (−24 %) y a 7 días de 2,960 a 2,600 m (−12 %), mientras que tener el patrón semanal sin suavizar (visto en coca_rio_real) baja el error a 3 días a 0,958 m y a 14 días a 4,433 m (vs 5,431 m del titular). Juntar ambas piezas sobre el titular actual ataca el sesgo negativo de corto plazo (−1,23 a −0,92 m hoy) sin el freno de la memoria.",
+    "codigo": "def c_dia_semana_normal_sin_mem(P, ctx, mod):\n    dd = ctx.get(\"deltaDia\")\n    if not dd or not isinstance(dd, list):\n        return None\n    nuevo = [round(float(x) * 2.0, 1) for x in dd]\n    ctx[\"deltaDia\"] = nuevo\n    ctx[\"memoria\"] = None\n    return P, ctx, {\"deltaDia\": nuevo, \"memoria\": None}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2123.2,
+     2128.97,
+     2127.18
+    ],
+    "candidato_1_7_14": [
+     2123.41,
+     2130.84,
+     2130.4
+    ],
+    "cambios_mod": [
+     "deltaDia",
+     "memoria"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "memoria_mitad_paute_descuento_largo",
+    "nombre": "Media memoria + descuento del Paute desde el día 3",
+    "hipotesis": "Reducir la memoria de 48 h a la mitad y limitar desde el día 3 la subida prometida por la lluvia en el Paute a un factor de 0,43 reduce el rezago a 1–3 días y corrige el sesgo optimista de +1,20 m a 7 días y +4,85 m a 14 días.",
+    "promocion": "luis",
+    "por_que": "El marcador muestra un cambio brusco de régimen según el plazo: a 1–3 días el titular se queda corto (sesgo −0,41 a −1,34 m) donde la memoria de 48 h frena la subida real de la cota, pero a 7, 10 y 14 días el titular es muy optimista (sesgo +1,20, +3,18 y +4,85 m) porque la lluvia prometida en el Paute no llega completa (en 30 días llegó 14,8 %, factor 0,43 con freno, frente al ~0,60 del titular). Aplicar media memoria agiliza el día 1 y recortar el Paute a 0,43 recién desde el día 3 frena el optimismo de 7–14 días sin empeorar el corto plazo.",
+    "codigo": "def c_memoria_mitad_paute_descuento_largo(P, ctx, mod):\n    mem = ctx.get(\"memoria\")\n    bruta = mod.get(\"serieMazarBruta\")\n    actual = ctx.get(\"serieMazar\")\n    if not mem or not bruta or not actual:\n        return None\n    nueva_mem = [round(float(x) * 0.5, 2) for x in mem]\n    f = 0.43\n    nueva_mazar = []\n    for i, (a, b) in enumerate(zip(actual, bruta)):\n        if i >= 3 and b > 1.0:\n            nueva_mazar.append(round(1.0 + (float(b) - 1.0) * f, 4))\n        else:\n            nueva_mazar.append(a)\n    ctx[\"memoria\"] = nueva_mem\n    ctx[\"serieMazar\"] = nueva_mazar\n    return P, ctx, {\"memoria\": nueva_mem, \"serieMazar\": nueva_mazar}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2123.2,
+     2128.97,
+     2127.18
+    ],
+    "candidato_1_7_14": [
+     2123.31,
+     2129.96,
+     2128.86
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieMazar"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  }
+ ],
+ "estado": "3 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-06-dia_semana_normal"
+}
