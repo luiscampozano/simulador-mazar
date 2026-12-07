@@ -535,6 +535,8 @@ def simular_py(P, ctx, par, horizonte=60, pasos=False):
         otr = ctx.get("otrasRios")
         # Solo laboratorio (cerebro 23 nov; el titular no usa esta clave): peso del río Coca en las "otras" sin serie propia
         rf_otras = rf if peso_rf_otras is None else 1 + peso_rf_otras * (rf - 1)
+        if ctx.get("otrasTopeRf") is not None:   # solo laboratorio (cerebro 7 dic, otras_tope_105); el titular no usa esta clave
+            rf_otras = min(rf_otras, float(ctx["otrasTopeRf"]))
         if otr and otr.get("serie"):
             se = otr["serie"]; i = int(math.floor(t))
             sv = se[-1] if i >= len(se) - 1 else se[i] + (se[i + 1] - se[i]) * (t - i)

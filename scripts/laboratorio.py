@@ -863,6 +863,8 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     _escribir(F_PRED, reg, compacto=True)
     marc = marcador(reg, conf, ts)
     _retirar(marc, ts, log)
+    try: _registrar_por_regimen(reg, conf, ts, log)   # cerebro 7 dic: mejora de cada candidato en días con y sin cambio de caudal (solo registro)
+    except Exception as e: log(f"Laboratorio: marcador_por_regimen no se guardó: {e}")
     marc["ultima_corrida"] = {"ts": ts, "cota": datos["cota"], "trayectorias": completa}   # para la región de proyección de los mejores
     _escribir(F_MARC, marc)
     return marc
@@ -6571,3 +6573,97 @@ CANDIDATOS["sin_mem_patron_orig"] = {"f": c_sin_mem_patron_orig, "promocion": "l
     "hipotesis": "Gemini 5 dic: sin memoria de 48 h + patrón semanal entero sobre el titular (armado con _combinar de c_sin_memoria y "
                  "c_patron_original, revisor). Es lo que calculaba sin_mem_coca_real antes del 4 dic (hoy = sin_memoria). Revisor: "
                  "sin_memoria va −0,2 % pareado a 1 día y sin_mem_coca_real −9,4 % (46 casos): espera −3 % a 1 día; se mide 3–14 días."}
+
+
+# ───────────── Auditor 7 dic: lote de Gemini del 6 dic (revisor Claude independiente: 2 RECHAZADOS por duplicados exactos,
+# 1 APROBADO CON CAMBIOS), cerebros del 7 dic (aprobación permanente de Luis, 7 nov) ─────────────
+def _paute_desc_desde_dia3(P, ctx, mod):
+    """Pieza: la parte del Paute de luis_20261202_descuento (0,43 congelado el 3 dic) solo desde el día 3; Coca igual al titular.
+    Conserva la cola de la serie si la bruta es más corta (revisor 7 dic)."""
+    sb = mod.get("serieMazarBruta"); s = ctx.get("serieMazar")
+    if not sb or not s:
+        return None
+    nueva = [round(1 + _DESC_PAUTE_BRUTA * (float(b) - 1), 4) if (d >= 3 and b is not None and float(b) > 1) else float(x)
+             for d, (x, b) in enumerate(zip(s, sb))] + [float(x) for x in s[len(sb):]]
+    ctx["serieMazar"] = nueva
+    return P, ctx, {"serieMazar": nueva, "fraccion_paute_bruta": _DESC_PAUTE_BRUTA, "desde_dia": 3}
+
+
+def c_memoria_mitad_paute_descuento_largo(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_memoria_mitad, _paute_desc_desde_dia3)
+
+
+CANDIDATOS["memoria_mitad_paute_descuento_largo"] = {"f": c_memoria_mitad_paute_descuento_largo, "promocion": "luis", "origen": "Gemini 2026-12-06",
+    "nombre": "Memoria a la mitad + descuento del Paute desde el día 3",
+    "hipotesis": "Gemini 6 dic, armado por el auditor con piezas (_combinar de c_memoria_mitad y la parte del Paute de "
+                 "luis_20261202_descuento, 0,43 congelado el 3 dic, solo desde el día 3). Revisor: con demanda_real_mem en el titular la "
+                 "memoria ya llega a la mitad, así que aquí queda al 25 % de la cruda; las cifras de Gemini (+1,20 m a 7 días) no cuadran "
+                 "con el marcador (+0,55 m) y de 1 a 5 días el titular es pesimista, así que el descuento puede empeorar 3–7 días. "
+                 "Espera +3 % a 1 día (memoria_mitad va +8 % con otro titular) y empate o pérdida a 3–7 días."}
+
+
+def c_otras_tope_105(P, ctx, mod):
+    """Retador del cerebro de Mazar 7 dic ('desacoplar otras_mw_aprox del caudal del Coca, rf_otras con techo 1,05'): la parte de
+    las 'otras' centrales que sigue al río Coca no sube más de 5 % aunque GloFAS prometa más agua (el 7 dic el titular infló las
+    'otras' en +246 MW en los días 2–5 cuando el Coca pasaba de 156 a 187 m³/s). Bajadas iguales al titular. Clave solo de
+    laboratorio en simular_py (otrasTopeRf); el titular no la usa."""
+    if ctx.get("otrasTopeRf") is not None:
+        return None
+    if not (ctx.get("otrasRios") or {}).get("serie"):   # revisor 7 dic: sin la serie de los cuatro ríos el techo tocaría todas las 'otras'
+        return None
+    ctx["otrasTopeRf"] = 1.05
+    return P, ctx, {"otras_tope_rf": 1.05}
+
+
+CANDIDATOS["otras_tope_105"] = {"f": c_otras_tope_105, "promocion": "luis", "origen": "cerebro 2026-12-07",
+    "nombre": "Otras hidroeléctricas: subida con el Coca topada en 5 %",
+    "hipotesis": "Retador del cerebro de Mazar 7 dic: si el pronóstico del Coca sube, las 'otras' centrales sin serie propia suben a lo "
+                 "sumo 5 % (rf_otras ≤ 1,05; el titular deja hasta 1,35), así Paute y Mazar no se descargan de más en los días 2–7. "
+                 "Hoy actúa en los días con Coca > 1,05 × el de hoy. Espera +2 % a 3 y 7 días y empate a 1 día (prudente)."}
+
+
+# Cerebro de Mazar 7 dic ('marcador_por_regimen', ficha 13: los errores grandes llegan con el cambio de caudal): mejora pareada de
+# cada candidato frente al titular separada en verificaciones con |caudal de entrada Celec en la fecha objetivo − el de la corrida|
+# > 10 m³/s ("cambio") o ≤ 10 ("estable"). Caudal = rasgo q_mazar de las corridas (el que usó el robot). Solo registro: el
+# veredicto sigue siendo el de siempre. CONGELADO 2026-12-07.
+F_POR_REGIMEN = os.path.join(DIR, "marcador_por_regimen.json")
+_REGIMEN_DQ = 10.0
+
+
+def _registrar_por_regimen(reg, conf, ts, log=print):
+    real = _reales(reg)
+    q = {x["ts"]: (x.get("rasgos") or {}).get("q_mazar") for x in reg["corridas"]}
+    t_ahora = datetime.fromisoformat(ts)
+    pares = {}   # pares[modelo][h][regimen] = [(|e modelo|, |e titular|, día)]
+    for x in reg["corridas"]:
+        t0 = datetime.fromisoformat(x["ts"]); q0 = q.get(x["ts"])
+        if "titular" not in x["tray"] or not isinstance(q0, (int, float)):
+            continue
+        for i, h in enumerate(HORIZ):
+            if h not in (1, 3, 7, 14):
+                continue
+            obj = (t0 + timedelta(days=h)).isoformat(timespec="minutes")
+            q1 = q.get(obj)
+            lim = t_ahora - timedelta(days=conf.get("ventana_largo_dias", 14) if h >= 7 else conf["ventana_dias"])
+            if obj not in real or not isinstance(q1, (int, float)) or datetime.fromisoformat(obj) < lim:
+                continue
+            rg = "cambio" if abs(q1 - q0) > _REGIMEN_DQ else "estable"
+            et = abs(x["tray"]["titular"][i] - real[obj])
+            for m, tr in x["tray"].items():
+                if m == "titular":
+                    continue
+                pares.setdefault(m, {}).setdefault(h, {}).setdefault(rg, []).append((abs(tr[i] - real[obj]), et, obj[:10]))
+    out = {}
+    for m, porh in pares.items():
+        o = {}
+        for h, porr in sorted(porh.items()):
+            for rg, v in porr.items():
+                st_ = sum(b for _, b, _ in v)
+                o.setdefault(str(h), {})[rg] = {"casos": len(v), "dias": len({d for _, _, d in v}),
+                                               "mejora": round(1 - sum(a for a, _, _ in v) / st_, 3) if st_ > 0 else None}
+        out[m] = o
+    _escribir(F_POR_REGIMEN, {"actualizado": ts, "umbral_m3s": _REGIMEN_DQ, "congelado": "2026-12-07",
+                              "nota": "Cerebro de Mazar 7 dic: mejora pareada frente al titular (1 − Σ|e cand| / Σ|e tit|) separada en "
+                                      "'cambio' (|Δ caudal Celec entre la corrida y la fecha objetivo| > 10 m³/s) y 'estable'. Solo registro.",
+                              "modelos": out}, compacto=True)
+
