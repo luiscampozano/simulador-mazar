@@ -16,11 +16,13 @@
   let PAR = JSON.parse(JSON.stringify(RESPALDO));
   let CCSF = null;   // paro de Coca Codo (sedimentos): fracción de lo que permite el río, día a día (robot → modelo.ccsFactor)
   let OTR = null;    // otras hidroeléctricas con río medido (Pastaza, Zamora, Jubones): {frac, serie} (robot → modelo.otrasRios)
+  let DEX = null;    // demanda extra por día del titular, MW (robot → modelo.demandaExtra; Luis 7 dic)
 
   function configurar(m) {
     PAR = JSON.parse(JSON.stringify(RESPALDO));
     CCSF = m && Array.isArray(m.ccsFactor) && m.ccsFactor.length ? m.ccsFactor : null;
     OTR = m && m.otrasRios && Array.isArray(m.otrasRios.serie) && m.otrasRios.serie.length ? m.otrasRios : null;
+    DEX = m && Array.isArray(m.demandaExtra) && m.demandaExtra.length ? m.demandaExtra : null;   // Luis 7 dic: MW extra por día (calor/lluvia)
     avisoParo(m && m.ccs_paro);
     if (!m) return;
     for (const k of Object.keys(RESPALDO)) if (m[k] != null) PAR[k] = m[k];
@@ -100,7 +102,8 @@
       const plan = ctx.cutPlan && ctx.cutPlan[kd];
       const cutHoy = (plan != null && plan !== false) ? +plan : ((!ctx.cutDias || ctx.cutDias[dia]) ? P.cut : 0);
       const fer = Array.isArray(ctx.feriados) && ctx.feriados[kd];   // feriado: Paute como un domingo (historial 2010–2026)
-      const demand = P.demanda + ((ctx.deltaDia && ctx.deltaDia[fer ? 0 : dia]) || 0) - cutHoy;
+      const dx = Array.isArray(ctx.demandaExtra) ? ctx.demandaExtra : (ctx.demandaExtra === null ? null : DEX);
+      const demand = P.demanda + ((ctx.deltaDia && ctx.deltaDia[fer ? 0 : dia]) || 0) - cutHoy + ((dx && dx[kd] != null) ? +dx[kd] : 0);
       const ccsT = ccs(qcoca) * facAt(t);
       // Otras hidroeléctricas: la parte con río pronosticado (Agoyán, San Francisco, Delsitanisagua, Minas San Francisco)
       // sigue a su propio río; el resto sigue al caudal de la Amazonía norte, como antes.

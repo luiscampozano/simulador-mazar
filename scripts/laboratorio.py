@@ -344,7 +344,7 @@ def _demanda_real(P, ctx, mod, lluvia_mw=0.0, memoria=0.0):
         efecto = lambda f: pat[0] if f.isoformat() in fer else pat[(f.weekday() + 1) % 7]   # feriado = domingo
         # base: demanda medida (72 h) + los cortes que ya la bajaron − el efecto de cada día (semana y feriados)
         vals = [pts[k]["d"] + _corte_dia_lab(man, P["cut"], _d.fromisoformat(k[:10])) - efecto(_d.fromisoformat(k[:10])) for k in ks]
-        P["demanda"] = round(sum(vals) / len(vals), 1)
+        dem = round(sum(vals) / len(vals), 1)
         # hacia adelante se usa el patrón del titular (demanda × parte que toma Paute); el patrón completo solo sirve
         # para quitarle a la demanda medida el efecto de cada día
         # pronóstico de Guayaquil por día (Open-Meteo, lo guarda el robot): máxima y lluvia (≥ 2 mm = día lluvioso)
@@ -354,19 +354,20 @@ def _demanda_real(P, ctx, mod, lluvia_mw=0.0, memoria=0.0):
         cl = [por[d] for d in dias_v if d in por]
         if len(cl) < len(dias_v) * 0.8: return None
         tb = sum(x[0] for x in cl) / len(cl); lb = sum(1 for x in cl if x[1]) / len(cl)   # clima de la ventana medida
-        plan = list(ctx.get("cutPlan") or []); plan += [None] * max(0, 61 - len(plan))
+        # Luis 7 dic (titular): el calor/lluvia de cada día va en demandaExtra (MW que se SUMAN a la demanda), no en
+        # cutPlan, que queda solo con los cortes anunciados (la portada los muestra como cortes). Misma cuenta que antes:
+        # demanda − (corte − extra) = demanda − corte + extra. Se escribe en P/ctx solo al final (revisor 7 dic).
+        extra = []
         for k in range(61):
-            f = f0 + timedelta(days=k); dia = (ctx["diaSemana0"] + k) % 7
-            v = plan[k] if isinstance(plan[k], (int, float)) and not isinstance(plan[k], bool) else (P["cut"] if (not ctx.get("cutDias") or ctx["cutDias"][dia]) else 0)
-            x = por.get(f.isoformat())
-            extra = (50 * (x[0] - tb) - lluvia_mw * (int(x[1]) - lb)) if x else 0.0        # sin pronóstico: sin ajuste
-            plan[k] = round(v - extra, 1)                        # corte equivalente (negativo = más demanda que en la ventana)
-        ctx["cutPlan"] = plan
+            x = por.get((f0 + timedelta(days=k)).isoformat())
+            extra.append(round((50 * (x[0] - tb) - lluvia_mw * (int(x[1]) - lb)) if x else 0.0, 1))   # sin pronóstico: sin ajuste
+        P["demanda"] = dem
+        ctx["demandaExtra"] = extra
         mem = ctx.get("memoria")
         ctx["memoria"] = [round(v_ * memoria, 3) for v_ in mem] if (mem and memoria) else None
-        # PARA PROMOVER (requiere a Luis): la página no lee modelo.demanda ni deltaDia propios, el cutPlan publicado se corta
-        # a 15 días y aplicar_titular corre antes de la memoria; habría que adaptar robot.py, index.html y pestanas.js.
-        return P, ctx, {"demanda": P["demanda"], "cutPlan": plan[:15], "memoria": ctx["memoria"]}
+        # Como titular (7 dic): el robot publica dBase equivalente y la memoria (que arma después) escalada con
+        # factor_memoria_titular(); modelo.js lee demandaExtra del bloque publicado (configurar).
+        return P, ctx, {"demanda": P["demanda"], "demandaExtra": extra}
     except Exception:
         return None
 
@@ -696,6 +697,20 @@ CANDIDATOS["memoria_25_otras_sin_coca"] = {"f": c_memoria_25_otras_sin_coca, "pr
     "hipotesis": "Gemini 4 dic, corregida por el auditor el 5 dic: memoria al 25 % (pieza memoria_25) + otras centrales sin el "
                  "acople al río Coca (otras_resto_sin_coca). Llegar al 10 % a 1 día es improbable (sin_memoria hoy empata con el "
                  "titular); se mide si amortigua los días 2–3 y 14 frente a sin_mem_otras_sin_coca (espera +0 % a 1 día, +3 % a 7)."}
+
+
+# Factor de memoria de los candidatos que la tocan (demanda_real*): en el laboratorio reciben ctx con la memoria de 48 h
+# ya armada; como titular, aplicar_titular corre ANTES de la memoria, así que el robot la escala después con este factor.
+MEMORIA_FACTOR = {"demanda_real_mem": 0.5, "demanda_real": 0.0}
+
+
+def factor_memoria_titular(aplicados):
+    """Producto de los factores de memoria de los promovidos que SÍ se aplicaron en esta corrida (1.0 si ninguno)."""
+    f = 1.0
+    for cid in aplicados or []:
+        if cid in MEMORIA_FACTOR:
+            f *= MEMORIA_FACTOR[cid]
+    return f
 
 
 def aplicar_titular(P, ctx, mod, log=print):
@@ -1039,8 +1054,11 @@ def promover(marc, conf, log=print):
         return None
     tit = _leer(F_TIT, {"promovidos": []})
     va = (marc.get("veredicto") or {}).get("anterior")
-    if tit.get("promovidos") and va and va.get("estado") == "listo":   # Luis 8 nov: el ex titular vuelve con la misma regla que cualquier candidato
+    rv = tit.get("revertido_ts")
+    reciente = bool(rv) and (datetime.fromisoformat(marc["actualizado"]) - datetime.fromisoformat(rv)).days < 14
+    if tit.get("promovidos") and va and va.get("estado") == "listo" and not reciente:   # Luis 8 nov: el ex titular vuelve con la misma regla que cualquier candidato
         m = tit["promovidos"].pop()
+        tit["revertido_ts"] = marc["actualizado"]   # revisor 7 dic: 'anterior' es el modelo sin NINGÚN promovido; no deshacer dos seguidos
         _escribir(F_TIT, tit)
         hist = _leer(F_HIST, [])
         hist.append({"ts": marc["actualizado"], "accion": "revertido", "modelo": m, "mejora_anterior_1d": va["mejora_1d"]})

@@ -529,7 +529,8 @@ def simular_py(P, ctx, par, horizonte=60, pasos=False):
             cut = P["cut"] if (not ctx.get("cutDias") or ctx["cutDias"][dia]) else 0
         fer = ctx.get("feriados") or []
         dd = 0 if (kd < len(fer) and fer[kd]) else dia      # feriado: Paute como un domingo (historial 2010–2026)
-        demanda = P["demanda"] + ctx["deltaDia"][dd] - cut
+        dx = ctx.get("demandaExtra")   # Luis 7 dic: MW que se suman a la demanda por día (calor/lluvia de Guayaquil del titular)
+        demanda = P["demanda"] + ctx["deltaDia"][dd] - cut + (float(dx[kd]) if dx and kd < len(dx) and dx[kd] is not None else 0.0)
         ccs = min(5 * qc, 1200) * (0.5 if qc > 450 else 1) * fac_at(t)
         otr = ctx.get("otrasRios")
         # Solo laboratorio (cerebro 23 nov; el titular no usa esta clave): peso del río Coca en las "otras" sin serie propia
@@ -1818,6 +1819,7 @@ def bloque_modelo(datos, hoy, ahora, fis, notas, fuentes):
     log(f"Autoajuste por aciertos: {aj['nota']}")
     # Laboratorio en sombra: si algún candidato ya pasó a titular (laboratorio/titular.json), se aplica aquí
     P_base, ctx_base = json.loads(json.dumps(P)), json.loads(json.dumps(ctx))
+    _prom = []
     try:
         import laboratorio as LAB
         mod["_ts"] = datetime.fromisoformat(datos["fecha"]).isoformat(timespec="minutes")   # candidatos que usan la hora (revisor)
@@ -1825,9 +1827,19 @@ def bloque_modelo(datos, hoy, ahora, fis, notas, fuentes):
             P, ctx, _prom = LAB.aplicar_titular(P, ctx, mod, log)
         finally:
             mod.pop("_ts", None)
+        # Luis 7 dic (demanda_real_mem titular): la página arma la demanda como dBase + 50·(tCosta − 32), con dBase en
+        # pasos de 10 MW (control de la página); se publica ese dBase y el robot usa exactamente lo mismo
+        if any(c in LAB.MEMORIA_FACTOR for c in (_prom or [])):   # demanda_real* aplicado en esta corrida
+            hoy["dBase"] = int(clamp(round((float(P["demanda"]) - 50 * (hoy["tCosta"] - 32)) / 10) * 10, 3500, 5200))
+            P["demanda"] = hoy["dBase"] + 50 * (hoy["tCosta"] - 32)
+            datos.setdefault("notas", {})["demanda"] = (
+                f"Demanda real medida por Cenace en las últimas 72 h, sumando los cortes y quitando el efecto de cada día "
+                f"de la semana: {hoy['dBase']} MW. El calor previsto en Guayaquil (máxima de cada día) se suma día por día.")
     except Exception as e:
         LAB = None
         log(f"Laboratorio (titular): {e}")
+    if not ctx.get("demandaExtra"):
+        mod.pop("demandaExtra", None)   # sin titular que la use (o no se aplicó en esta corrida): la página no la lee
     diarios, cruce = simular_py(P, ctx, par)
     # Memoria de las corridas de las últimas 48 h: cada corrida suma un ladrillo a la proyección
     numero_corridas = None
@@ -1836,9 +1848,11 @@ def bloque_modelo(datos, hoy, ahora, fis, notas, fuentes):
         ts_mem = datetime.fromisoformat(datos["fecha"]).isoformat(timespec="minutes")
         try:
             f0 = datetime.fromisoformat(datos["fecha"]).date()
-            plan_hoy = cortes_efectivos(P, ctx, f0)
-            plan_sin_fer = cortes_efectivos(P, dict(ctx, feriados=None), f0)
-            aj_cortes = ajuste_por_cortes(P, ctx, par, f0, plan_hoy)
+            # la corrección por cortes de la memoria compara solo cortes: sin el calor del titular (demandaExtra)
+            ctx_c = dict(ctx, demandaExtra=None)
+            plan_hoy = cortes_efectivos(P, ctx_c, f0)
+            plan_sin_fer = cortes_efectivos(P, dict(ctx_c, feriados=None), f0)
+            aj_cortes = ajuste_por_cortes(P, ctx_c, par, f0, plan_hoy)
         except Exception as e:
             plan_hoy, aj_cortes, plan_sin_fer = None, None, None
             log(f"Cortes conocidos: {e}")
@@ -1851,6 +1865,10 @@ def bloque_modelo(datos, hoy, ahora, fis, notas, fuentes):
             log(f"Cortes conocidos: {numero_corridas['corregidas_por_cortes']} corridas de las últimas 48 h corregidas con el plan de cortes de hoy")
         mod["prediccion_foto"] = {"dias_critica": round(zc_foto["entrada"], 1) if zc_foto["entrada"] is not None else None,
                                   "cota_3d": round(diarios[3]["cota"], 2), "cota_5d": round(diarios[5]["cota"], 2)}
+        f_mem = LAB.factor_memoria_titular(_prom) if LAB else 1.0   # solo los promovidos que SÍ se aplicaron
+        if mem and f_mem != 1.0:
+            log(f"Memoria: el titular conserva {f_mem:.0%} de la memoria de 48 h")
+            mem = [round(x * f_mem, 3) for x in mem] if f_mem else None
         if mem:
             ctx["memoria"] = mem
             mod["memoria"] = [round(x, 2) for x in mem]
