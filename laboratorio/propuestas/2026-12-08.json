@@ -1,0 +1,98 @@
+{
+ "fecha": "2026-12-08",
+ "modelo": "gemini-4-argon",
+ "gasto_mes_usd": 0.827,
+ "lote": {
+  "nombre": "batches/mie3geh5fwxn7yusi17ucilehpk8y4izpre2",
+  "enviado": "2026-12-08T00:44-05:00",
+  "recogido": "2026-12-08T01:17-05:00",
+  "estado_lote": "BATCH_STATE_SUCCEEDED"
+ },
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "paute_descuento_largo",
+    "nombre": "Descuento de Paute (0,43) desde el día 3",
+    "hipotesis": "Aplicar el descuento histórico de las subidas de caudal del Paute (factor 0,43 congelado el 3 dic) solo a partir del día 3 corrige el optimismo de largo plazo del titular (+2,64 m a 10 días y +4,82 m a 14 días) sin tocar el pronóstico de 1 a 2 días.",
+    "promocion": "auto",
+    "por_que": "En el marcador actual el titular es muy optimista a 10 y 14 días (sesgos de +2,64 m y +4,82 m, con errores medios de 5,20 m y 5,25 m), pero es pesimista de 1 a 3 días (sesgos de −0,47 m a −1,60 m). Ayer entró en sombra memoria_mitad_paute_descuento_largo, pero falta medir la pieza de descuento del Paute desde el día 3 por separado (sobre el nuevo titular con demanda_real_mem) para aislar su efecto a 7–14 días sin reducir aún más la memoria.",
+    "codigo": "def c_paute_descuento_largo(P, ctx, mod):\n    bruta = mod.get('serieMazarBruta')\n    actual = ctx.get('serieMazar')\n    if not bruta or not actual:\n        return None\n    f = 0.43\n    serie = []\n    cambio = False\n    for i, (a, b) in enumerate(zip(actual, bruta)):\n        if i >= 3 and b > 1.0:\n            val = round(1.0 + (b - 1.0) * f, 4)\n            if abs(val - a) > 1e-6:\n                cambio = True\n            serie.append(val)\n        else:\n            serie.append(a)\n    if not cambio:\n        return None\n    ctx['serieMazar'] = serie\n    return P, ctx, {'serieMazar': serie}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2124.75,
+     2131.2,
+     2129.19
+    ],
+    "candidato_1_7_14": [
+     2124.75,
+     2130.73,
+     2128.7
+    ],
+    "cambios_mod": [
+     "serieMazar"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "sin_mem_paute_descuento_largo",
+    "nombre": "Sin memoria + descuento de Paute desde día 3",
+    "hipotesis": "Quitar la memoria restante del titular actual (como demanda_real, que baja la mediana a 1 día de 0,492 m a 0,362 m en sin_memoria) y aplicar el descuento de 0,43 a las subidas del Paute desde el día 3 mejora el acierto a 1 día y frena el optimismo de 10–14 días.",
+    "promocion": "luis",
+    "por_que": "Con demanda_real_mem ahora en el titular (que ya deja la memoria al 50 %), quitar la memoria por completo equivale a pasar a demanda_real (+24,6 % en listos.py) o sin_memoria (mediana a 1 día de 36,2 cm frente a 49,2 cm del titular, y 80 aciertos ≤ 40 cm frente a 62). Sin embargo, sin_memoria empeora a 14 días (error medio 5,56 m vs 5,25 m del titular, sesgo +4,74 m); combinarla con el recorte de subidas del Paute desde el día 3 ataca ese optimismo de largo plazo.",
+    "codigo": "def c_sin_mem_paute_descuento_largo(P, ctx, mod):\n    bruta = mod.get('serieMazarBruta')\n    actual = ctx.get('serieMazar')\n    if not bruta or not actual:\n        return None\n    f = 0.43\n    serie = [\n        round(1.0 + (b - 1.0) * f, 4) if (i >= 3 and b > 1.0) else a\n        for i, (a, b) in enumerate(zip(actual, bruta))\n    ]\n    ctx['memoria'] = None\n    ctx['serieMazar'] = serie\n    return P, ctx, {'memoria': None, 'serieMazar': serie}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2124.75,
+     2131.2,
+     2129.19
+    ],
+    "candidato_1_7_14": [
+     2124.79,
+     2131.18,
+     2129.03
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieMazar"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "patron_orig_otras_tope_105",
+    "nombre": "Patrón semanal entero + tope 1,05 en otras centrales",
+    "hipotesis": "Restaurar el patrón semanal entero (×2 sobre el patrón a la mitad del titular) junto con limitar a 5 % la subida de las otras centrales acopladas al río Coca (rf_otras ≤ 1,05) reduce el error de fin de semana a 1–3 días y frena la descarga excesiva de Paute a 7–14 días.",
+    "promocion": "luis",
+    "por_que": "El nuevo titular mantiene dia_semana_suave (patrón semanal a la mitad), lo que en las corridas recientes del domingo 7 dic dejó un error creciente de +0,15 m a +0,54 m al sobrestimar la caída o subestimar la recuperación. Unir patron_original con el tope de 1,05 a la respuesta de otras centrales al río Coca (otras_tope_105) corrige la amplitud semanal de corto plazo y evita que las subidas de GloFAS en el Coca inflen las otras hidroeléctricas y el optimismo a 10–14 días (+4,82 m de sesgo).",
+    "codigo": "def c_patron_orig_otras_tope_105(P, ctx, mod):\n    dd = ctx.get('deltaDia')\n    if not dd:\n        return None\n    v = [round(float(x) * 2.0, 1) for x in dd]\n    ctx['deltaDia'] = v\n    ctx['otrasTopeRf'] = 1.05\n    return P, ctx, {'deltaDia': v, 'otrasTopeRf': 1.05}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2124.75,
+     2131.2,
+     2129.19
+    ],
+    "candidato_1_7_14": [
+     2124.66,
+     2131.28,
+     2129.28
+    ],
+    "cambios_mod": [
+     "deltaDia",
+     "otrasTopeRf"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  }
+ ],
+ "estado": "3 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-08-paute_descuento_largo"
+}
