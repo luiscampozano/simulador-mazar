@@ -855,6 +855,8 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     except Exception as e: log(f"Laboratorio: balance_crecida no se guardó: {e}")
     try: _registrar_lluvia_hasta_corrida(ts, log)   # cerebro e investigador 6 dic: lluvia de las 6/12 h ya cerradas en el Paute (solo registro)
     except Exception as e: log(f"Laboratorio: lluvia_hasta_corrida no se guardó: {e}")
+    try: _registrar_ciclo_noche_dia(ts, log)   # cerebro 8 dic: exceso de la madrugada frente al caudal diario (solo registro)
+    except Exception as e: log(f"Laboratorio: ciclo_noche_dia no se guardó: {e}")
     reg = _leer(F_PRED, {"corridas": []})
     reg["corridas"] = [x for x in reg["corridas"] if x["ts"] != ts] + [
         {"ts": ts, "cota": datos["cota"], "tray": tray, "rasgos": _rasgos(P, ctx, mod, datos)}]
@@ -6667,3 +6669,263 @@ def _registrar_por_regimen(reg, conf, ts, log=print):
                                       "'cambio' (|Δ caudal Celec entre la corrida y la fecha objetivo| > 10 m³/s) y 'estable'. Solo registro.",
                               "modelos": out}, compacto=True)
 
+
+
+# ───────────── Auditor 8 dic: cerebros del 8 dic (aprobación permanente de Luis, 7 nov) y comité del 7 dic (paso 4b) ─────────────
+_OR_C8D = "cerebro 2026-12-08"
+F_GENERACION = os.path.join("registro", "generacion.json")
+
+
+def _horas_mazar(ts):
+    """[(hora local, m³/s)] de registro/generacion.json (mazar_horas.serie, caudal horario de entrada de Celec) con hora ≤ la
+    de la corrida: solo datos ya conocidos al correr."""
+    s = (((_leer_json_lab(F_GENERACION) or {}).get("mazar_horas") or {}).get("serie")) or []
+    t = _ts_dt(ts)
+    out = []
+    for x in s:
+        try:
+            h = datetime.strptime(str(x[0])[:13], "%Y-%m-%dT%H"); q = float(x[1])
+        except Exception:
+            continue
+        if h <= t and q >= 0:
+            out.append((h, q))
+    return sorted(out)
+
+
+def _es_finde_o_feriado(ctx, k):
+    return (ctx.get("diaSemana0", 1) + k) % 7 in (0, 6) or _es_feriado_futuro(ctx, k)
+
+
+def c_crecida_horaria(P, ctx, mod):
+    """leccion_20261207_2 (comité 7 dic, mazar_tendencia): en las crecidas rápidas (4→5 dic: 58 → 115 m³/s) la memoria y el
+    Celec diario de las 08:00 congelaron la subida y el titular quedó corto 1,1–1,5 m. Aquí, si la media de las 6 últimas horas
+    del caudal horario de Celec (≤ hora de la corrida) supera en ≥ 20 m³/s y en ≥ 25 % al caudal del titular de los días 0 y 1
+    (sin memoria + memoria), ese día se lleva a medio camino hacia la media horaria. Solo sube (la madrugada exagera ~30 m³/s
+    en régimen húmedo: por eso media de 6 h y medio camino). Si no hay crecida = titular."""
+    sin_cambio = (P, ctx, {"memoria": list(ctx.get("memoria") or []), "aplicado": False})
+    ts = mod.get("_ts"); qin = mod.get("_tit_qin")
+    if not ts or not qin:
+        return None
+    hs = _horas_mazar(ts)
+    t = _ts_dt(ts)
+    ult = [q for h, q in hs if (t - h).total_seconds() <= 6 * 3600]
+    if len(ult) < 4:
+        return sin_cambio
+    q6 = sum(ult) / len(ult)
+    mem = list(ctx.get("memoria") or [])
+    corr = [0.0] * 60; usados = {}
+    for k in (0, 1):
+        if k >= len(qin):
+            continue
+        q_mod = float(qin[k]) + (float(mem[k]) if k < len(mem) and isinstance(mem[k], (int, float)) else 0.0)
+        if q6 - q_mod >= 20.0 and q6 >= 1.25 * max(q_mod, 1.0):
+            corr[k] = (q6 - q_mod) / 2.0; usados[str(k)] = round(q_mod, 1)
+    if not usados:
+        return (P, ctx, {"memoria": mem, "aplicado": False, "q6h_m3s": round(q6, 1)})
+    m = _sumar_memoria(ctx, corr)
+    return P, ctx, {"memoria": m, "aplicado": True, "q6h_m3s": round(q6, 1), "q_titular_m3s": usados}
+
+
+def c_finde_mazar_minimo_caudal_alto(P, ctx, mod):
+    """comite_20261207_1 (idea del comité 7 dic, mazar_noche_cortes): en sábados, domingos y feriados de los días 0–7, Mazar
+    turbina el mínimo (0 MWh) SOLO si el caudal de entrada al Paute supera 50 m³/s (media de las últimas 24 h del caudal
+    horario de Celec, ≤ hora de la corrida; si faltan, el último Celec diario) y Amaluza está sobre 1.971 m (cota de la corrida).
+    Umbrales de prueba del comité, CONGELADOS el 2026-12-08. Con Amaluza en el piso (29 nov: 1.969,85 m, Mazar 1.341 MWh) o
+    caudal bajo = titular. Vía memoria con _fijar_mazar (conversión del titular)."""
+    ts = mod.get("_ts")
+    if not ts:
+        return None
+    hs = _horas_mazar(ts); t = _ts_dt(ts)
+    u24 = [q for h, q in hs if (t - h).total_seconds() <= 24 * 3600]
+    if len(u24) >= 12:
+        q = sum(u24) / len(u24); fuente = "horario_24h"
+    else:
+        cel = _leer_json_lab(F_CELEC_DIA) or {}
+        hoy = t.date().isoformat()
+        prev = [d for d in sorted(cel) if d < hoy and isinstance((cel[d] or {}).get("q"), (int, float))]
+        if not prev:
+            return None
+        q = float(cel[prev[-1]]["q"]); fuente = "celec_" + prev[-1]
+    am = ctx.get("amaluzaCota")
+    if not isinstance(am, (int, float)):
+        return None
+    info = {"q_entrada_m3s": round(q, 1), "fuente_q": fuente, "amaluza_m": round(float(am), 2), "umbral_q": 50.0, "umbral_amaluza": 1971.0}
+    dias = [k for k in range(8) if _es_finde_o_feriado(ctx, k)]
+    if q <= 50.0 or float(am) <= 1971.0 or not dias:
+        return P, ctx, dict(info, memoria=list(ctx.get("memoria") or []), dias_objetivo=[])
+    r = _fijar_mazar(ctx, mod, {k: 0.0 for k in dias})
+    if not r:
+        return None
+    m, det = r
+    return P, ctx, dict(info, memoria=m, dias_objetivo=det)
+
+
+def c_mazar_rearranque_por_subida(P, ctx, mod):
+    """Investigador (Fable) 8 dic ('mazar_rearranque_por_subida'): si Mazar estuvo en 0 MWh (Celec) los dos últimos días
+    cerrados y la cota de cierre subió ≥ 1,5 m/día en ambos, el primer día laborable de los días 0–3 Mazar turbina la mediana
+    de los últimos 5 laborables con Mazar > 0 (Celec, sin feriados ni cortes, hasta 30 días atrás). Se dispara por la cota, no
+    por el calendario. Si no se cumple = titular."""
+    ts = mod.get("_ts")
+    if not ts:
+        return None
+    hoy = _ts_dt(ts).date().isoformat()
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    dias = [d for d in sorted(cel) if d < hoy]
+    if len(dias) < 3:
+        return None
+    d2, d1, d0 = dias[-3], dias[-2], dias[-1]
+    x2, x1, x0 = cel[d2] or {}, cel[d1] or {}, cel[d0] or {}
+    try:
+        apagado = float(x1["maz"]) <= 0.0 and float(x0["maz"]) <= 0.0
+        sube = (float(x1["c"]) - float(x2["c"]) >= 1.5) and (float(x0["c"]) - float(x1["c"]) >= 1.5)
+    except Exception:
+        return None
+    info = {"dias_cerrados": [d1, d0], "apagado": apagado, "sube_1_5": sube}
+    sin_cambio = (P, ctx, dict(info, memoria=list(ctx.get("memoria") or []), dias_objetivo=[]))
+    if not (apagado and sube):
+        return sin_cambio
+    manual = (_leer_json_lab("datos.json") or {}).get("manual") or {}
+    lab = [(d, x) for d, x in _laborales_previos(hoy, manual, 30, atras=30) if float(x["maz"]) > 0][:5]
+    if len(lab) < 3:
+        return sin_cambio
+    mwh = statistics.median(float(x["maz"]) for _, x in lab)
+    k = next((k for k in range(4) if not _es_finde_o_feriado(ctx, k)), None)
+    if k is None:
+        return sin_cambio
+    r = _fijar_mazar(ctx, mod, {k: mwh})
+    if not r:
+        return None
+    m, det = r
+    return P, ctx, dict(info, memoria=m, mediana_mwh=round(mwh, 1), laborables=[d for d, _ in lab], dias_objetivo=det)
+
+
+def c_mazar_piso_laborable(P, ctx, mod):
+    """Líder de Mazar 8 dic ('mazar_piso_laborable_450'), ajustada por el reparo del retador (el 450 salía del 3 dic, con la
+    cota bajo 2.117,5 m: fuera de su propia condición) y de Gemini Neon: el piso ya no es un número fijo sino el MÍNIMO Celec de
+    Mazar de los laborables con cota de cierre ≥ 2.117,5 m y Mazar > 0 (últimos 14 días; exige ≥ 3 días, si no = titular).
+    Días 1–7 laborables con la cota de la corrida ≥ 2.117,5 m: Mazar = máx(titular, piso). Solo sube el turbinado; vía memoria."""
+    ts = mod.get("_ts"); qt = mod.get("_tit_qt15_media"); k_mw = _kmz(ctx, mod)
+    if not ts or not qt or not k_mw:
+        return None
+    hoy = _ts_dt(ts).date().isoformat()
+    manual = (_leer_json_lab("datos.json") or {}).get("manual") or {}
+    lab = [(d, x) for d, x in _laborales_previos(hoy, manual, 14, atras=14)
+           if float(x["maz"]) > 0 and isinstance(x.get("c"), (int, float)) and float(x["c"]) >= 2117.5]
+    info = {"laborables_ref": [d for d, _ in lab]}
+    if len(lab) < 3 or float(ctx.get("cota") or 0) < 2117.5:
+        return P, ctx, dict(info, memoria=list(ctx.get("memoria") or []), dias_objetivo=[])
+    piso = min(float(x["maz"]) for _, x in lab)
+    obj = {}
+    for k in range(1, 8):
+        if k >= len(qt) or _es_finde_o_feriado(ctx, k):
+            continue
+        if float(qt[k]) * k_mw * 24.0 < piso:
+            obj[k] = piso
+    if not obj:
+        return P, ctx, dict(info, piso_mwh=round(piso, 1), memoria=list(ctx.get("memoria") or []), dias_objetivo=[])
+    r = _fijar_mazar(ctx, mod, obj)
+    if not r:
+        return None
+    m, det = r
+    return P, ctx, dict(info, piso_mwh=round(piso, 1), memoria=m, dias_objetivo=det)
+
+
+_cand_3nov("crecida_horaria", c_crecida_horaria, "Crecida rápida: días 0–1 a medio camino del caudal horario de 6 h",
+           "leccion_20261207_2 (comité 7 dic, mazar_tendencia): en la crecida del 4→5 dic (58 → 115 m³/s) la memoria y el Celec de "
+           "las 08:00 congelaron la subida en +0,80 m y el titular quedó corto 1,1–1,5 m. Si la media horaria de 6 h supera al "
+           "titular en ≥ 20 m³/s y ≥ 25 %, días 0–1 a medio camino. Solo sube. Hoy (8 dic 14 h) el horario va en ~200 m³/s. "
+           "Espera +3 % a 1 día(s) (prudente: actúa pocos días; la madrugada exagera ~30 m³/s).", origen="comité 2026-12-07 (leccion_20261207_2)")
+_cand_3nov("finde_mazar_minimo_caudal_alto", c_finde_mazar_minimo_caudal_alto, "Fin de semana y feriado: Mazar al mínimo si el río viene alto y Amaluza tiene agua",
+           "comite_20261207_1 (idea del comité 7 dic): el sábado 5 dic (caudal 114,8 m³/s, Amaluza 1.972,3 → 1.974,0 m) Mazar hizo "
+           "0 MWh y el titular suponía ~461 MW en Paute (~0,3 m). A diferencia de mazar_domingo_parado, feriado_como_domingo y "
+           "puente_sabado_domingo (calendario fijo, retirados o perdiendo), exige caudal > 50 m³/s (24 h horario) y Amaluza > 1.971 m; "
+           "el 29 nov (Amaluza 1.969,85, 1.341 MWh) no se dispara. Espera +4 % a 1 día(s) según el comité; el auditor espera "
+           "menos (+2 %): solo actúa en fines de semana.", origen="comité 2026-12-07 (comite_20261207_1)")
+_cand_3nov("mazar_rearranque_por_subida", c_mazar_rearranque_por_subida, "Rearranque de Mazar tras dos días apagado con la cota subiendo",
+           "Investigador (Fable) 8 dic: el lunes 7 dic Mazar volvió a 606,5 MWh tras 0 el 5 y 6 dic (cota +2,3 y +2,1 m/día) y el "
+           "titular suponía ~153 MWh (≈ 0,25–0,30 m del error de +0,54 m). Si los dos últimos días cerrados Mazar = 0 y la cota "
+           "subió ≥ 1,5 m/día, el primer laborable de los días 0–3 = mediana de los 5 últimos laborables con Mazar > 0. Espera +2 % "
+           "a 1 día(s) (actúa pocas veces).", origen=_OR_C8D + " (investigador)")
+_cand_3nov("mazar_piso_laborable", c_mazar_piso_laborable, "Piso de Mazar en laborables con la cota sobre 2.117,5 m (mínimo medido)",
+           "Líder de Mazar 8 dic ('mazar_piso_laborable_450'), ajustada por el reparo del retador y de Gemini Neon: el titular pone "
+           "Mazar en 0 MWh de miércoles a viernes y los laborables desde el 1 dic dieron 448–885 MWh. Piso = mínimo Celec de los "
+           "laborables con cierre ≥ 2.117,5 m y Mazar > 0 (≥ 3 días en 14; hoy solo 2: no actúa hasta tener 3), sin número fijo. "
+           "No duplica mazar_cerca_critica (bajo 2.117,5) ni piso_complejo_paute (Paute < 367 MW). Espera +3 % a 1 día(s) y +5 % a 3.", origen=_OR_C8D)
+
+
+# Cerebro de Mazar 8 dic (registro 'ciclo_noche_dia'): cuánto exagera la madrugada el caudal del día. Por cada día cerrado del
+# Celec: media 00–05 h del caudal horario (mazar_horas) − caudal diario de Celec, con el MW de Mazar de madrugada (Cenace,
+# laboratorio/noche_mazar.json) para separar las noches con Mazar apagado. Solo registro (la lluvia se cruza después con
+# lluvia_hasta_corrida.json).
+F_CICLO_NOCHE = os.path.join(DIR, "ciclo_noche_dia.json")
+
+
+def _registrar_ciclo_noche_dia(ts, log=print):
+    hs = _horas_mazar(ts)
+    if not hs:
+        return
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    noche = _leer(_F_NOCHE, {}) or {}
+    reg = _leer(F_CICLO_NOCHE, {}) or {}
+    filas = reg.get("dias") or {}
+    for d in sorted(cel)[-4:]:
+        x = cel[d] or {}
+        if d in filas or not isinstance(x.get("q"), (int, float)):
+            continue
+        qs = [q for h, q in hs if h.date().isoformat() == d and 0 <= h.hour <= 5]
+        if len(qs) < 5:
+            continue
+        qn = sum(qs) / len(qs)
+        mn = (noche.get(d) or {}).get("mazar_mw")
+        filas[d] = {"q_noche_00_05": round(qn, 1), "q_celec_dia": float(x["q"]), "exceso_m3s": round(qn - float(x["q"]), 1),
+                    "mazar_noche_mw": mn, "mazar_apagado": (mn is not None and float(mn) <= 5.0), "mazar_mwh_celec": x.get("maz")}
+    reg = {"que_es": "Cerebro de Mazar 8 dic: media 00–05 h del caudal horario de Celec menos el caudal diario de Celec (m³/s) por "
+                     "día cerrado; mazar_apagado = Cenace ≤ 5 MW de madrugada. Mide cuánto exageran la noche entrada_noche_mazar0 y "
+                     "mazar_noche_dia0 según el régimen. Solo registro.", "actualizado": ts,
+           "dias": dict(sorted(filas.items())[-90:])}
+    _escribir(F_CICLO_NOCHE, reg, compacto=True)
+
+
+# ───────────── Auditor 8 dic: lotes de Gemini del 7 y 8 dic (revisor Claude independiente: 5 APROBADOS CON CAMBIOS, armados con
+# piezas existentes y con las cifras corregidas contra el marcador del 8 dic 14:00; RECHAZADO sin_mem_recesion_rapida) ─────────
+def c_sin_mem_paute_obs(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_sin_memoria, c_paute_ajuste_completo)
+
+
+def c_mem_25_patron_orig(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_memoria_mitad, c_patron_original)
+
+
+def c_sin_mem_paute_descuento_largo(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_sin_memoria, _paute_desc_desde_dia3)
+
+
+def c_patron_orig_otras_tope_105(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_patron_original, c_otras_tope_105)
+
+
+CANDIDATOS["sin_mem_paute_obs"] = {"f": c_sin_mem_paute_obs, "promocion": "luis", "origen": "Gemini 2026-12-07",
+    "nombre": "Sin memoria + Paute con el ajuste observado entero",
+    "hipotesis": "Gemini 7 dic, armado por el auditor (sin_memoria + paute_ajuste_completo). Revisor: hoy el observado del Paute (1,35) es "
+                 "MAYOR que el factor del titular (1,13): en las subidas mete más agua y puede empeorar el optimismo a 14 días (sesgo "
+                 "+4,5 m). sin_memoria va +0,4 % pareado a 1 día (mediana 0,339 frente a 0,454 m). Espera +0 % a 1 día; se mide a 3–14."}
+CANDIDATOS["mem_25_patron_orig"] = {"f": c_mem_25_patron_orig, "promocion": "luis", "origen": "Gemini 2026-12-07",
+    "nombre": "Memoria al 25 % + patrón semanal entero",
+    "hipotesis": "Gemini 7 dic, armado por el auditor (memoria_mitad + patron_original; con demanda_real_mem en el titular la memoria "
+                 "queda al 25 % de la cruda). El ×2 del patrón solo vale mientras dia_semana_suave_coca_real siga en titular.json. "
+                 "memoria_mitad va +5,4 % a 1 día; espera +2 % a 1 día."}
+CANDIDATOS["paute_descuento_largo"] = {"f": _paute_desc_desde_dia3, "promocion": "luis", "origen": "Gemini 2026-12-08",
+    "nombre": "Descuento del Paute (0,43) desde el día 3 (pieza sola)",
+    "hipotesis": "Gemini 8 dic (pieza de memoria_mitad_paute_descuento_largo, para separar efectos). Promoción 'luis' (revisor: cambia el "
+                 "ajuste aprendido, hoy 1,13, por una constante congelada). Días 0–2 iguales al titular: a 1 día = 0 %, solo medición; "
+                 "el titular es pesimista a 3–5 días (−1,78 y −2,64 m) y optimista a 10–14 (+2,16 y +4,50 m): puede empeorar 3–5. "
+                 "Espera +2 % a 14 días."}
+CANDIDATOS["sin_mem_paute_descuento_largo"] = {"f": c_sin_mem_paute_descuento_largo, "promocion": "luis", "origen": "Gemini 2026-12-08",
+    "nombre": "Sin memoria + descuento del Paute desde el día 3",
+    "hipotesis": "Gemini 8 dic, armado por el auditor (sin_memoria + _paute_desc_desde_dia3). A 1 día = sin_memoria (+0,4 % pareado). "
+                 "Espera +0 % a 1 día y +2 % a 14 días."}
+CANDIDATOS["patron_orig_otras_tope_105"] = {"f": c_patron_orig_otras_tope_105, "promocion": "luis", "origen": "Gemini 2026-12-08",
+    "nombre": "Patrón semanal entero + otras centrales topadas en 5 %",
+    "hipotesis": "Gemini 8 dic, armado por el auditor (patron_original + otras_tope_105, con su guardia de otrasRios). Revisor: con el tope "
+                 "las 'otras' generan menos, Paute cubre más y Mazar baja más: corrige el optimismo a 10–14 días y puede empeorar 1–5 "
+                 "(titular pesimista). Combinación prematura (piezas con ≤ 2 días). Espera +1 % a 14 días."}
