@@ -713,6 +713,62 @@ def factor_memoria_titular(aplicados):
     return f
 
 
+def c_paute_descuento_largo(P, ctx, mod):
+    bruta = mod.get('serieMazarBruta')
+    actual = ctx.get('serieMazar')
+    if not bruta or not actual:
+        return None
+    f = 0.43
+    serie = []
+    cambio = False
+    for i, (a, b) in enumerate(zip(actual, bruta)):
+        if i >= 3 and b > 1.0:
+            val = round(1.0 + (b - 1.0) * f, 4)
+            if abs(val - a) > 1e-6:
+                cambio = True
+            serie.append(val)
+        else:
+            serie.append(a)
+    if not cambio:
+        return None
+    ctx['serieMazar'] = serie
+    return P, ctx, {'serieMazar': serie}
+
+
+CANDIDATOS["paute_descuento_largo"] = {"f": c_paute_descuento_largo, "promocion": "auto", "origen": "Gemini 2026-12-08", "nombre": "Descuento de Paute (0,43) desde el día 3", "hipotesis": "Aplicar el descuento histórico de las subidas de caudal del Paute (factor 0,43 congelado el 3 dic) solo a partir del día 3 corrige el optimismo de largo plazo del titular (+2,64 m a 10 días y +4,82 m a 14 días) sin tocar el pronóstico de 1 a 2 días."}
+
+
+def c_sin_mem_paute_descuento_largo(P, ctx, mod):
+    bruta = mod.get('serieMazarBruta')
+    actual = ctx.get('serieMazar')
+    if not bruta or not actual:
+        return None
+    f = 0.43
+    serie = [
+        round(1.0 + (b - 1.0) * f, 4) if (i >= 3 and b > 1.0) else a
+        for i, (a, b) in enumerate(zip(actual, bruta))
+    ]
+    ctx['memoria'] = None
+    ctx['serieMazar'] = serie
+    return P, ctx, {'memoria': None, 'serieMazar': serie}
+
+
+CANDIDATOS["sin_mem_paute_descuento_largo"] = {"f": c_sin_mem_paute_descuento_largo, "promocion": "luis", "origen": "Gemini 2026-12-08", "nombre": "Sin memoria + descuento de Paute desde día 3", "hipotesis": "Quitar la memoria restante del titular actual (como demanda_real, que baja la mediana a 1 día de 0,492 m a 0,362 m en sin_memoria) y aplicar el descuento de 0,43 a las subidas del Paute desde el día 3 mejora el acierto a 1 día y frena el optimismo de 10–14 días."}
+
+
+def c_patron_orig_otras_tope_105(P, ctx, mod):
+    dd = ctx.get('deltaDia')
+    if not dd:
+        return None
+    v = [round(float(x) * 2.0, 1) for x in dd]
+    ctx['deltaDia'] = v
+    ctx['otrasTopeRf'] = 1.05
+    return P, ctx, {'deltaDia': v, 'otrasTopeRf': 1.05}
+
+
+CANDIDATOS["patron_orig_otras_tope_105"] = {"f": c_patron_orig_otras_tope_105, "promocion": "luis", "origen": "Gemini 2026-12-08", "nombre": "Patrón semanal entero + tope 1,05 en otras centrales", "hipotesis": "Restaurar el patrón semanal entero (×2 sobre el patrón a la mitad del titular) junto con limitar a 5 % la subida de las otras centrales acopladas al río Coca (rf_otras ≤ 1,05) reduce el error de fin de semana a 1–3 días y frena la descarga excesiva de Paute a 7–14 días."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})
