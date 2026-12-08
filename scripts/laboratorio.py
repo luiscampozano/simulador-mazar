@@ -713,6 +713,51 @@ def factor_memoria_titular(aplicados):
     return f
 
 
+def c_sin_mem_paute_obs(P, ctx, mod):
+    bruta = mod.get("serieMazarBruta")
+    info = mod.get("ajuste_paute") or {}
+    f = info.get("observado")
+    if not bruta or not isinstance(f, (int, float)):
+        return None
+    actual = ctx.get("serieMazar") or bruta
+    f = max(0.0, min(1.5, float(f)))
+    serie = [round(1 + (b - 1) * f, 4) if b > 1 else a for a, b in zip(actual, bruta)]
+    ctx["serieMazar"] = serie
+    ctx["memoria"] = None
+    return P, ctx, {"serieMazar": serie, "memoria": None}
+
+
+CANDIDATOS["sin_mem_paute_obs"] = {"f": c_sin_mem_paute_obs, "promocion": "luis", "origen": "Gemini 2026-12-07", "nombre": "Sin memoria + Paute con ajuste observado", "hipotesis": "Quitar la memoria de 48 h (que hoy baja la mediana a 1 día de 47,8 a 33,4 cm) y usar el ajuste observado entero del Paute en vez del factor frenado por n/(n+10) reduce el error a 1 día y corrige el optimismo de largo plazo (+4,95 m de sesgo a 14 días en sin_memoria)."}
+
+
+def c_mem_25_patron_orig(P, ctx, mod):
+    mem = ctx.get("memoria")
+    dd = ctx.get("deltaDia")
+    if not mem or not dd:
+        return None
+    nueva_mem = [round(float(x) * 0.25, 2) for x in mem]
+    nuevo_dd = [round(float(x) * 2.0, 1) for x in dd]
+    ctx["memoria"] = nueva_mem
+    ctx["deltaDia"] = nuevo_dd
+    return P, ctx, {"memoria": nueva_mem, "deltaDia": nuevo_dd}
+
+
+CANDIDATOS["mem_25_patron_orig"] = {"f": c_mem_25_patron_orig, "promocion": "luis", "origen": "Gemini 2026-12-07", "nombre": "Memoria al 25 % + patrón semanal entero", "hipotesis": "Sobre el titular actual (que lleva el patrón semanal a la mitad), restaurar el patrón semanal entero (×2) y dejar la memoria de 48 h al 25 % captura la bajada de error de sin_memoria a 1–3 días sin perder toda la amortiguación de corridas previas a 14 días."}
+
+
+def c_sin_mem_recesion_rapida(P, ctx, mod):
+    mem = ctx.get("memoria")
+    if not isinstance(mem, list) or not mem:
+        return None
+    pesos = (0.0, 0.25)
+    nueva = [round(float(x) * (pesos[i] if i < len(pesos) else 0.5), 2) for i, x in enumerate(mem)]
+    ctx["memoria"] = nueva
+    return P, ctx, {"memoria": nueva}
+
+
+CANDIDATOS["sin_mem_recesion_rapida"] = {"f": c_sin_mem_recesion_rapida, "promocion": "luis", "origen": "Gemini 2026-12-07", "nombre": "Sin memoria + recesión rápida de memoria en días 0 a 2", "hipotesis": "Anular la memoria de 48 h en el día 0 y mantener solo el 25 % en el día 1 y el 50 % desde el día 2 elimina el rezago de corto plazo en las subidas bruscas de cota (como el salto de +4 m del 5–6 dic) conservando la estabilidad de la memoria a 7 y 14 días."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})
