@@ -299,6 +299,13 @@ def pronostico(ahora):
                        "lluvia_mm": gye["precipitation_sum"]}, fo, separators=(",", ":"))
     except Exception:
         pass
+    try:   # laboratorio (cerebro de Mazar 9 dic, recesion_humeda_lluvia): lluvia diaria pronosticada en la cuenca del Paute
+        p1, p2 = locs[1]["daily"], locs[2]["daily"]   # (media de los 2 puntos del Paute). Solo registro: no cambia lo publicado.
+        ll = [round(((a or 0) + (b or 0)) / 2, 1) for a, b in zip(p1["precipitation_sum"], p2["precipitation_sum"])]
+        with open(os.path.join("registro", "paute_pronostico.json"), "w", encoding="utf-8") as fo:
+            json.dump({"generado": ahora.isoformat(timespec="minutes"), "dias": p1["time"], "lluvia_mm": ll}, fo, separators=(",", ":"))
+    except Exception:
+        pass
 
     def cuenca(idx):
         pas, fut = [], []

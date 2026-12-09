@@ -6929,3 +6929,94 @@ CANDIDATOS["patron_orig_otras_tope_105"] = {"f": c_patron_orig_otras_tope_105, "
     "hipotesis": "Gemini 8 dic, armado por el auditor (patron_original + otras_tope_105, con su guardia de otrasRios). Revisor: con el tope "
                  "las 'otras' generan menos, Paute cubre más y Mazar baja más: corrige el optimismo a 10–14 días y puede empeorar 1–5 "
                  "(titular pesimista). Combinación prematura (piezas con ≤ 2 días). Espera +1 % a 14 días."}
+
+
+# ───────────── Auditor 9 dic: cerebro de Mazar 9 dic (aprobación permanente de Luis, 7 nov; revisor Claude independiente) ─────────────
+_OR_C9D = "cerebro 2026-12-09"
+F_PAUTE_PRON = os.path.join("registro", "paute_pronostico.json")   # lo escribe robot.py (pronostico()) antes del laboratorio
+_RHL_LLUVIA, _RHL_Q3, _RHL_CAIDA = 30.0, 80.0, 0.90                 # CONGELADO 2026-12-09 (líder de Mazar 9 dic)
+
+
+def c_recesion_humeda_lluvia(P, ctx, mod):
+    """Líder de Mazar 9 dic ('recesion_humeda_lluvia'): días 1–7, entrada = máx(titular, entrada del día 0 × 0,90^d) si la lluvia
+    pronosticada del Paute de los días 1–3 (Open-Meteo, media de los 2 puntos de la cuenca que usa el robot, pronóstico de ESTA
+    corrida) suma ≥ 30 mm y la media Celec de los 3 últimos días cerrados es ≥ 80 m³/s. Solo sube; vía serieMazar (la memoria
+    queda igual). Del día 8 en adelante = titular. Si no se cumple = titular. Umbrales CONGELADOS el 2026-12-09."""
+    ts = mod.get("_ts"); s = ctx.get("serieMazar")
+    if not ts or not s or len(s) < 2:
+        return None
+    hoy = _ts_dt(ts).date()
+    pr = _leer_json_lab(F_PAUTE_PRON) or {}
+    if str(pr.get("generado") or "")[:10] != hoy.isoformat():   # pronóstico viejo: no se usa
+        return None
+    por = dict(zip(pr.get("dias") or [], pr.get("lluvia_mm") or []))
+    ll = [por.get((hoy + timedelta(days=k)).isoformat()) for k in (1, 2, 3)]
+    if not all(isinstance(x, (int, float)) for x in ll):
+        return None
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    prev = [d for d in sorted(cel) if d < hoy.isoformat() and isinstance((cel[d] or {}).get("q"), (int, float))][-3:]
+    if len(prev) < 3:
+        return None
+    q3 = sum(float(cel[d]["q"]) for d in prev) / 3.0
+    info = {"lluvia_1_3_mm": round(sum(ll), 1), "q_celec_3d_m3s": round(q3, 1), "dias_celec": prev,
+            "umbral_lluvia": _RHL_LLUVIA, "umbral_q": _RHL_Q3, "caida": _RHL_CAIDA}
+    if sum(ll) < _RHL_LLUVIA or q3 < _RHL_Q3 or P.get("wPaute") != "auto":   # revisor 9 dic: con wPaute a mano la serie no actúa
+        return P, ctx, dict(info, aplicado=False)
+    s0 = float(s[0] or 0)
+    nueva = [float(x or 0) for x in s]
+    for d in range(1, min(8, len(nueva))):
+        nueva[d] = round(max(nueva[d], s0 * _RHL_CAIDA ** d), 4)
+    if max(abs(a - float(b or 0)) for a, b in zip(nueva, s)) < 1e-4:
+        return P, ctx, dict(info, aplicado=False)
+    ctx["serieMazar"] = nueva
+    return P, ctx, dict(info, aplicado=True, serieMazar=nueva)
+
+
+_CTM_DIAS, _CTM_HORAS = 3, 20.0     # CONGELADO 2026-12-09
+
+
+def c_coca_tope_medido(P, ctx, mod):
+    """Retador de Mazar 9 dic (corrección): el titular supone Coca Codo en ~1.090–1.105 MW de media y el máximo diario real ronda
+    1.000 MW (cada madrugada cae a 690–800); los MW de más se le restan al Paute. Aquí Coca Codo de cada día se topa en el MAYOR
+    promedio diario medido por el Cenace (MWh/horas, serie_cenace.json, días cerrados con ≥ 20 h) de los 3 últimos días cerrados.
+    Solo baja a Coca Codo (vía ccsFactor, que el titular ya usa para el paro); el resto = titular."""
+    ts = mod.get("_ts"); qc0 = P.get("qCoca"); sc = ctx.get("serieCoca")
+    if not ts or not qc0 or not sc:
+        return None
+    hoy = _ts_dt(ts).date().isoformat()
+    pl = (_leer_json_lab("serie_cenace.json") or {}).get("plantas") or {}
+    med = [(d, float(x["Coca Codo"]) / float(x["horas"])) for d, x in sorted(pl.items())
+           if d < hoy and isinstance((x or {}).get("Coca Codo"), (int, float)) and float((x or {}).get("horas") or 0) >= _CTM_HORAS]
+    med = med[-_CTM_DIAS:]
+    if len(med) < _CTM_DIAS:
+        return None
+    tope = max(m for _, m in med)
+    fac = list(ctx.get("ccsFactor") or [])
+    info = {"tope_mw": round(tope, 1), "dias_cenace": [d for d, _ in med], "medias_mw": [round(m, 1) for _, m in med]}
+    nuevo, cambio, mw = [], False, []
+    for d in range(len(sc)):
+        qc = float(qc0) * float(sc[d] or 0)
+        f = float(fac[min(d, len(fac) - 1)]) if fac else 1.0
+        ccs = min(5 * qc, 1200) * (0.5 if qc > 450 else 1) * f
+        f2 = f * tope / ccs if ccs > tope > 0 else f
+        cambio = cambio or f2 < f - 1e-6
+        nuevo.append(round(f2, 4)); mw.append(round(min(ccs, tope), 1))
+    if not cambio:
+        return P, ctx, dict(info, aplicado=False)
+    ctx["ccsFactor"] = nuevo
+    return P, ctx, dict(info, aplicado=True, ccsFactor=nuevo, coca_mw_dia=mw[:8])
+
+
+_cand_3nov("recesion_humeda_lluvia", c_recesion_humeda_lluvia, "Recesión lenta con cuenca mojada y lluvia prevista (días 1–7)",
+           "Líder de Mazar 9 dic: tras la crecida del 8 dic (157 m³/s) el titular baja la entrada de 120 a 46,6 m³/s en 7 días y "
+           "a 7 días pierde contra la persistencia. Si la lluvia prevista del Paute en los días 1–3 suma ≥ 30 mm y la media Celec "
+           "de 3 días cerrados ≥ 80 m³/s, días 1–7 = máx(titular, entrada del día 0 × 0,90^d). El 0,90 sale de 2 casos (0,946 y "
+           "0,82). Reparo del retador: no habría actuado en las corridas que fallaron esta semana (cuenca seca al emitir); Gemini "
+           "Neon: contrastar con recesion_paute_piso (+5,6 % a 7 d). Espera +2 % a 3 día(s) (prudente; el líder decía +3 %).",
+           origen=_OR_C9D)
+_cand_3nov("coca_tope_medido", c_coca_tope_medido, "Coca Codo topado en su mayor promedio diario medido (3 días)",
+           "Retador de Mazar 9 dic: el titular supone Coca Codo en 1.090–1.105 MW de media y el Cenace midió 853, 752 y 998 MW de "
+           "promedio diario el 6, 7 y 8 dic; los ~90 MW de más se le restan al Paute y Mazar turbina menos. Tope = mayor promedio "
+           "diario (MWh/horas, ≥ 20 h) de los 3 últimos días cerrados. Distinto de ccs_por_regimen (rendimiento por régimen del "
+           "río) y coca_crecida_historia (paro por crecida). Espera +1 % a 1 día(s) (efecto pequeño, del mismo signo que el "
+           "riesgo de Mazar en 0).", origen=_OR_C9D + " (retador)")
