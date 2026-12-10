@@ -153,7 +153,9 @@
       c.title = "Compartir enlace"; c.setAttribute("aria-label", "Compartir «" + titulo(el) + "»");
       c.addEventListener("click", function (ev) { ev.preventDefault(); ev.stopPropagation(); compartir(el); });
       var h = cabeza(el);
-      if (h) { b.classList.add("en-titulo"); c.classList.add("en-titulo"); h.appendChild(b); h.appendChild(c); } else { el.appendChild(b); el.appendChild(c); }
+      // Cajas angostas sin título (p. ej. tarjetas por empresa, ~130–200 px): solo ⬇, como antes del 9 dic, para no tapar el nombre.
+      var angosta = !h && el.offsetWidth > 0 && el.offsetWidth < 240;
+      if (h) { b.classList.add("en-titulo"); c.classList.add("en-titulo"); h.appendChild(b); h.appendChild(c); } else { el.appendChild(b); if (!angosta) el.appendChild(c); }
     });
   }
 

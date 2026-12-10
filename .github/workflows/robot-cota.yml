@@ -46,6 +46,12 @@ jobs:
         timeout-minutes: 3
         run: python3 scripts/riesgo_noche.py
 
+      - name: Demanda año por año y pico diario (Luis 10 dic)
+        if: github.event_name != 'push'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: python3 scripts/demanda_anual.py
+
       - name: Guardar cambios
         if: github.event_name != 'push'
         run: |

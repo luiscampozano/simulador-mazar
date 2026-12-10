@@ -67,6 +67,10 @@
       <div class="g-box g-col"><div><h3 class="g-h3">Demanda nacional hoy, cada media hora</h3><div class="g-sub">Comparada con ayer y anteayer a la misma hora</div></div>
       <div class="g-legend"><span><i style="background:var(--g-real);height:4px"></i>hoy</span><span><i style="background:var(--g-muted)"></i>ayer</span><span><i class="d"></i>anteayer</span></div>
       <div class="g-chart"><svg id="g-dem-dia" role="img" aria-label="Demanda nacional de hoy, ayer y anteayer"></svg></div><p class="g-txt" id="g-dem-txt"></p></div>
+      <div class="g-box g-col" id="g-anual-box" hidden><div><h3 class="g-h3">Año por año</h3><div class="g-sub">Demanda nacional media de cada año y su día más alto (Cenace)</div></div>
+      <div class="g-kpis" id="g-anual-kpis"></div>
+      <div class="g-legend"><span><i style="background:var(--g-real);height:10px"></i>promedio del año</span><span><i style="background:var(--g-warn);border-radius:50%;height:10px;width:10px"></i>día más alto</span></div>
+      <div style="max-width:760px"><svg id="g-anual" role="img" aria-label="Demanda media de cada año y su día más alto" style="width:100%;height:auto"></svg></div><p class="g-note" id="g-anual-nota"></p></div>
       <div class="g-box g-col"><div class="g-head"><div><h3 class="g-h3">Por empresa distribuidora</h3><div class="g-sub" id="g-dist-sub">Lectura del Cenace en este momento</div></div>${selRango("dist")}</div>
       <div id="g-dist" style="display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(128px,1fr))"></div></div>
       <p class="g-note" id="g-dem-nota"></p>`,
@@ -572,6 +576,7 @@
     $("g-dem-txt").textContent = dif == null ? "" : Math.abs(dif) < 100 ? `A las ${hh(hU)} el país consume casi lo mismo que ayer a esta hora.`
       : `A las ${hh(hU)} el país consume ${f(Math.abs(dif))} MW ${dif < 0 ? "menos" : "más"} que ayer a esta hora.`;   // Luis 26 nov: se quitó "menos demanda significa que Paute puede guardar agua" (no es tan directo)
     distribuidoras();
+    anual();
     const L = (DIST && DIST.lecturas) || [], u = L[L.length - 1];
     if (u && u.total && new Date(u.ts).getTime() > ult.t + 10 * 60000) {
       const ant = u.anterior;
@@ -580,6 +585,44 @@
         (enHora(ayer, +u.ts.slice(11, 13) + (+u.ts.slice(14, 16) >= 30 ? 0.5 : 0)) != null ? `<div class="g-fila"><span>frente a ayer a esta hora</span><b>${f(u.total - enHora(ayer, +u.ts.slice(11, 13) + (+u.ts.slice(14, 16) >= 30 ? 0.5 : 0)))} MW</b></div>` : "") + `</div>`;
     }
     $("g-dem-nota").textContent = "Fuente: Cenace, información operativa (datos preliminares del SCADA, cada media hora). La demanda por empresa se guarda desde el 1 de noviembre de 2026; desde el 25 de noviembre se lee cada media hora (antes, unas 3 veces al día).";
+  }
+  // Año por año (Luis 9–10 dic): registro/demanda_anual.json lo arma scripts/demanda_anual.py cada hora.
+  let ANUAL = null, cargAnual = false;
+  function anual() {
+    if (!ANUAL) {
+      if (!cargAnual) { cargAnual = true; fetch(CFG.url.replace("generacion.json", "demanda_anual.json") + "?t=" + Date.now(), { cache: "no-store" })
+        .then(r => r.ok ? r.json() : null).then(j => { ANUAL = j || {}; if (ultimo === "dem") anual(); }).catch(() => { ANUAL = {}; anual(); }); }
+      return;
+    }
+    const A = ANUAL.anios || [], box = $("g-anual-box");
+    if (!box) return;
+    if (!A.length) { box.hidden = true; return; }
+    box.hidden = false;
+    const MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+    const fecha = k => `${+k.slice(8, 10)} ${MES[+k.slice(5, 7) - 1]}`;
+    const ult = A[A.length - 1], yA = String(ult.anio), yP = String(ult.anio - 1), Y = ANUAL.ytd || {};
+    const pk = Object.entries(ANUAL.picos || {}).sort((a, b) => b[1][0] - a[1][0])[0];
+    const desdePk = Object.keys(ANUAL.picos || {}).sort()[0];
+    const tarj = (t, v, sub) => `<div style="border:1px solid var(--g-line);border-radius:12px;padding:12px 14px"><div class="g-lbl">${t}</div><div class="g-big">${v}<small>MW</small></div><div class="g-fila"><span>${sub}</span></div></div>`;
+    const dif = Y[yA] && Y[yP] ? Math.round((Y[yA] / Y[yP] - 1) * 100) : null;
+    $("g-anual-kpis").innerHTML =
+      (Y[yA] ? tarj(`${yA} hasta el ${fecha(ANUAL.hasta)}`, f(Y[yA]), dif != null ? `${dif >= 0 ? "+" : ""}${dif} % frente a ${yP} (${f(Y[yP])}) a la misma fecha` : "") : "") +
+      tarj(`Día más alto de ${yA}`, f(ult.max), `${fecha(ult.fecha)} (promedio del día)`) +
+      (pk ? tarj("Pico de media hora", f(pk[1][0]), `${fecha(pk[0])}, ${pk[1][1]} · registro desde el ${fecha(desdePk)} de ${desdePk.slice(0, 4)}`) : "");
+    const W = 640, H = 250, L = 46, B = 34, T = 16;
+    const mn = Math.floor(Math.min(...A.map(a => a.prom)) / 500) * 500 - 500, mx = Math.ceil(Math.max(...A.map(a => a.max)) / 500) * 500;
+    const sy = v => T + (H - T - B) * (1 - (v - mn) / (mx - mn)), bw = (W - L - 10) / A.length;
+    let g = "";
+    for (let v = mn; v <= mx; v += 500) g += `<line x1="${L}" x2="${W - 6}" y1="${sy(v)}" y2="${sy(v)}" stroke="var(--g-line)"/><text x="${L - 6}" y="${sy(v) + 4}" font-size="11" text-anchor="end" fill="var(--g-muted)">${f(v)}</text>`;
+    A.forEach((a, i) => {
+      const x = L + i * bw + bw * 0.2, w = bw * 0.6, cur = i === A.length - 1;
+      g += `<rect x="${x}" y="${sy(a.prom)}" width="${w}" height="${sy(mn) - sy(a.prom)}" rx="4" fill="var(--g-real)" opacity="${cur ? 1 : 0.55}"><title>${a.anio}: promedio ${f(a.prom)} MW; día más alto ${f(a.max)} MW (${fecha(a.fecha)})</title></rect>`;
+      g += `<circle cx="${x + w / 2}" cy="${sy(a.max)}" r="5" fill="var(--g-warn)" stroke="none"><title>${a.anio}: día más alto ${f(a.max)} MW (${fecha(a.fecha)})</title></circle>`;
+      g += `<text x="${x + w / 2}" y="${sy(a.prom) - 6}" font-size="11" text-anchor="middle" fill="var(--g-ink)">${f(a.prom)}</text>`;
+      g += `<text x="${x + w / 2}" y="${H - 12}" font-size="12" text-anchor="middle" fill="var(--g-muted)">${a.anio}${cur ? "*" : ""}</text>`;
+    });
+    const sv = $("g-anual"); sv.setAttribute("viewBox", `0 0 ${W} ${H}`); sv.innerHTML = g;
+    $("g-anual-nota").textContent = `*${yA} hasta el ${fecha(ANUAL.hasta)}. 2024 bajó por los apagones de septiembre a diciembre. El promedio del día no es el pico: en las noches de días laborables suele pasar de 5.000 MW. Fuente: Cenace (balance diario y lecturas cada media hora; el pico es generación + importación − exportación). Años anteriores a ${A[0].anio}, en revisión.`;
   }
   function distribuidoras() {
     if (!DIST) {
