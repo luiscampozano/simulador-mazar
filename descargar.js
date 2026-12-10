@@ -158,6 +158,11 @@
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", poner); else poner();
-  new MutationObserver(function () { clearTimeout(poner.t); poner.t = setTimeout(poner, 300); }).observe(document.body, { childList: true, subtree: true });
+  // También al mostrar u ocultar secciones (p. ej. pasar de Simple a Detallado, cambiar de pestaña): cambian class/hidden/style, no los nodos.
+  // Agrupa los cambios sin reiniciar la espera (las animaciones cambian style a cada rato y no deben frenar a poner()).
+  function pronto(ms) { if (poner.t) return; poner.t = setTimeout(function () { poner.t = 0; poner(); }, ms); }
+  new MutationObserver(function () { pronto(300); })
+    .observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden", "style"] });
+  document.addEventListener("click", function () { pronto(400); }, true);
   window.DataLabDescargar = { poner: poner };
 })();
