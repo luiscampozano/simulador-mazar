@@ -17,6 +17,9 @@
     ".dl-con{position:relative}" +
     ".dl-btn.en-titulo{position:static;display:inline-grid;vertical-align:middle;margin-left:8px;width:26px;height:26px;font-size:13px;opacity:.6}" +
     ".dl-btn.dl-sh{right:42px}.dl-btn.dl-sh.en-titulo{margin-left:6px}.dl-btn svg{width:14px;height:14px;display:block}" +
+    ".dl-menu{position:absolute;top:40px;right:8px;z-index:6;display:grid;gap:2px;padding:4px;border-radius:10px;border:1px solid rgba(125,211,252,.35);background:rgba(7,26,34,.97);box-shadow:0 6px 18px rgba(0,0,0,.35)}" +
+    ".dl-menu button{display:flex;align-items:center;gap:8px;border:0;background:transparent;color:#e6f6fb;font:600 13px Inter,system-ui,sans-serif;padding:8px 10px;border-radius:7px;cursor:pointer;white-space:nowrap;min-height:36px}" +
+    ".dl-menu button:hover,.dl-menu button:focus-visible{background:rgba(56,189,248,.18)}.dl-menu svg{width:14px;height:14px}" +
     ".dl-toast{user-select:all;-webkit-user-select:all;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;background:rgba(7,26,34,.95);color:#e6f6fb;" +
     "border:1px solid rgba(125,211,252,.35);border-radius:10px;padding:10px 16px;font:600 14px Inter,system-ui,sans-serif;max-width:90vw;text-align:center}";
   document.head.appendChild(css);
@@ -46,7 +49,7 @@
   }
   function titulo(el) {
     var t = cabeza(el);
-    return ((t && t.textContent) || "datalab-ec").replace("⬇", "").replace("…", "").trim().replace(/\s+/g, " ");
+    return ((t && t.textContent) || "datalab-ec").replace("⬇", "").replace("…", "").replace("⋯", "").trim().replace(/\s+/g, " ");
   }
 
   function nombre(el) {
@@ -61,11 +64,11 @@
   }
 
   function bajar(el, btn) {
-    btn.setAttribute("aria-busy", "true"); btn.textContent = "…";
+    if (!btn.dataset.orig) btn.dataset.orig = btn.textContent; var orig = btn.dataset.orig; btn.setAttribute("aria-busy", "true"); btn.textContent = "…";
     cargar().then(function (html2canvas) {
       return html2canvas(el, {
         backgroundColor: fondo(el), scale: Math.min(2, Math.max(1.5, window.devicePixelRatio || 1)), useCORS: true, logging: false,
-        ignoreElements: function (n) { return n.classList && n.classList.contains("dl-btn"); },
+        ignoreElements: function (n) { return n.classList && (n.classList.contains("dl-btn") || n.classList.contains("dl-menu")); },
         onclone: function (doc, copia) {
           copia.style.height = "auto"; copia.style.minHeight = "0"; copia.style.alignSelf = "start";
           // controles que no sirven en una imagen (deslizadores, play)
@@ -104,7 +107,7 @@
       }, "image/png");
     }).catch(function (e) {
       console.warn("descarga", e); alert("No se pudo crear la imagen. Intenta de nuevo cuando termine de cargar.");
-    }).then(function () { btn.removeAttribute("aria-busy"); btn.textContent = "⬇"; });
+    }).then(function () { btn.removeAttribute("aria-busy"); btn.textContent = orig === "…" ? "⬇" : orig; });
   }
 
 
@@ -137,6 +140,30 @@
     } else copiar(u);
   }
 
+  function menu(el) {
+    var m = document.createElement("button");
+    m.type = "button"; m.className = "dl-btn"; m.textContent = "⋯"; m.title = "Descargar o compartir";
+    m.setAttribute("aria-label", "Descargar o compartir «" + titulo(el) + "»"); m.setAttribute("aria-expanded", "false"); m.setAttribute("aria-haspopup", "true");
+    var caja = null;
+    function cerrar(foco) { if (caja) { caja.remove(); caja = null; m.setAttribute("aria-expanded", "false"); document.removeEventListener("click", fuera, true); if (foco) m.focus(); } }
+    function fuera(ev) { if (caja && !caja.contains(ev.target) && ev.target !== m) cerrar(); }
+    m.addEventListener("click", function (ev) {
+      ev.preventDefault(); ev.stopPropagation();
+      if (caja) { cerrar(); return; }
+      caja = document.createElement("div"); caja.className = "dl-menu";
+      caja.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.stopPropagation(); cerrar(true); } });
+      var d = document.createElement("button"); d.type = "button"; d.textContent = "⬇  Descargar imagen";
+      d.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); cerrar(true); bajar(el, m); });
+      var c = document.createElement("button"); c.type = "button"; c.innerHTML = ICONO_SH + "<span>Compartir</span>";
+      c.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); cerrar(true); compartir(el); });
+      caja.appendChild(d); caja.appendChild(c); el.appendChild(caja);
+      m.setAttribute("aria-expanded", "true"); d.focus();
+      setTimeout(function () { document.addEventListener("click", fuera, true); }, 0);
+    });
+    m.addEventListener("keydown", function (e) { if (e.key === "Escape") cerrar(true); });
+    return m;
+  }
+
   function poner() {
     document.querySelectorAll(SEL).forEach(function (el) {
       if (el.querySelector(".dl-btn") || (EXCLUIR && el.matches(EXCLUIR))) return;
@@ -155,7 +182,9 @@
       var h = cabeza(el);
       // Cajas angostas sin título (p. ej. tarjetas por empresa, ~130–200 px): solo ⬇, como antes del 9 dic, para no tapar el nombre.
       var angosta = !h && el.offsetWidth > 0 && el.offsetWidth < 240;
-      if (h) { b.classList.add("en-titulo"); c.classList.add("en-titulo"); h.appendChild(b); h.appendChild(c); } else { el.appendChild(b); if (!angosta) el.appendChild(c); }
+      if (h) { b.classList.add("en-titulo"); c.classList.add("en-titulo"); h.appendChild(b); h.appendChild(c); }
+      else if (angosta) { el.appendChild(menu(el)); }   // tarjetas angostas: un solo botón "⋯" con Descargar y Compartir (Luis 10 dic)
+      else { el.appendChild(b); el.appendChild(c); }
     });
   }
 
