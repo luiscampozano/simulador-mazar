@@ -1,4 +1,4 @@
-/* DataLab Ec · botón ⬇ para descargar cada gráfico o sección como imagen PNG.
+/* DataLab Ec · botón ⬇ para descargar cada gráfico o sección como imagen PNG, y botón compartir (enlace a la página).
    Uso: <script src="descargar.js" data-sel=".panel"></script>  (data-sel = qué cajas llevan botón; data-excluir = cuáles no). */
 (function () {
   var S = document.currentScript || {};
@@ -15,7 +15,10 @@
     ".dl-btn:hover,.dl-btn:focus-visible{opacity:1;background:rgba(56,189,248,.18)}" +
     ".dl-btn[aria-busy=true]{opacity:1;cursor:progress}" +
     ".dl-con{position:relative}" +
-    ".dl-btn.en-titulo{position:static;display:inline-grid;vertical-align:middle;margin-left:8px;width:26px;height:26px;font-size:13px;opacity:.6}";
+    ".dl-btn.en-titulo{position:static;display:inline-grid;vertical-align:middle;margin-left:8px;width:26px;height:26px;font-size:13px;opacity:.6}" +
+    ".dl-btn.dl-sh{right:42px}.dl-btn.dl-sh.en-titulo{margin-left:6px}.dl-btn svg{width:14px;height:14px;display:block}" +
+    ".dl-toast{user-select:all;-webkit-user-select:all;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;background:rgba(7,26,34,.95);color:#e6f6fb;" +
+    "border:1px solid rgba(125,211,252,.35);border-radius:10px;padding:10px 16px;font:600 14px Inter,system-ui,sans-serif;max-width:90vw;text-align:center}";
   document.head.appendChild(css);
 
   function cargar() {
@@ -43,7 +46,7 @@
   }
   function titulo(el) {
     var t = cabeza(el);
-    return ((t && t.textContent) || "datalab-ec").replace("⬇", "").trim().replace(/\s+/g, " ");
+    return ((t && t.textContent) || "datalab-ec").replace("⬇", "").replace("…", "").trim().replace(/\s+/g, " ");
   }
 
   function nombre(el) {
@@ -104,6 +107,36 @@
     }).then(function () { btn.removeAttribute("aria-busy"); btn.textContent = "⬇"; });
   }
 
+
+  // ── Compartir: enlace a la página (y a la pestaña abierta), nunca al alojamiento técnico ──
+  var ICONO_SH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>';
+  function enlace() {
+    var h = location.hostname;
+    if (h === "datalabecuador.com" || /\.datalabecuador\.com$/.test(h)) return location.origin + location.pathname + location.hash;
+    return "https://datalabecuador.com/";
+  }
+  function aviso(t) {
+    var v = document.querySelector(".dl-toast"); if (v) v.remove();
+    var d = document.createElement("div"); d.className = "dl-toast"; d.setAttribute("role", "status");
+    document.body.appendChild(d); setTimeout(function () { d.textContent = t; }, 30);
+    setTimeout(function () { d.remove(); }, t.indexOf("http") === 0 ? 8000 : 2600);
+  }
+  function copiar(u) {
+    function viejo() {
+      var ta = document.createElement("textarea"); ta.value = u; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select(); var ok = false; try { ok = document.execCommand("copy"); } catch (e) {} ta.remove();
+      aviso(ok ? "Enlace copiado" : u);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(u).then(function () { aviso("Enlace copiado"); }, viejo);
+    else viejo();
+  }
+  function compartir(el) {
+    var u = enlace(), t = titulo(el) + " · DataLab Ec";
+    if (navigator.share) {
+      navigator.share({ title: t, url: u }).catch(function (e) { if (!e || e.name !== "AbortError") copiar(u); });
+    } else copiar(u);
+  }
+
   function poner() {
     document.querySelectorAll(SEL).forEach(function (el) {
       if (el.querySelector(".dl-btn") || (EXCLUIR && el.matches(EXCLUIR))) return;
@@ -115,8 +148,12 @@
       b.type = "button"; b.className = "dl-btn"; b.textContent = "⬇";
       b.title = "Descargar como imagen"; b.setAttribute("aria-label", "Descargar «" + titulo(el) + "» como imagen");
       b.addEventListener("click", function (ev) { ev.preventDefault(); ev.stopPropagation(); bajar(el, b); });
+      var c = document.createElement("button");
+      c.type = "button"; c.className = "dl-btn dl-sh"; c.innerHTML = ICONO_SH;
+      c.title = "Compartir enlace"; c.setAttribute("aria-label", "Compartir «" + titulo(el) + "»");
+      c.addEventListener("click", function (ev) { ev.preventDefault(); ev.stopPropagation(); compartir(el); });
       var h = cabeza(el);
-      if (h) { b.classList.add("en-titulo"); h.appendChild(b); } else el.appendChild(b);
+      if (h) { b.classList.add("en-titulo"); c.classList.add("en-titulo"); h.appendChild(b); h.appendChild(c); } else { el.appendChild(b); el.appendChild(c); }
     });
   }
 
