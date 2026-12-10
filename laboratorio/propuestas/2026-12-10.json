@@ -1,0 +1,88 @@
+{
+ "fecha": "2026-12-10",
+ "modelo": "gemini-4-argon",
+ "gasto_mes_usd": 1.043,
+ "lote": {
+  "nombre": "batches/8vi6yh7xbzrie54zmkvnvyhu3qf1vix7b82a",
+  "enviado": "2026-12-10T00:47-05:00",
+  "recogido": "2026-12-10T02:00-05:00",
+  "estado_lote": "BATCH_STATE_SUCCEEDED"
+ },
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "sin_mem_paute_subida_mitad_coca_tope",
+    "nombre": "Sin memoria + subidas del Paute y Coca a la mitad desde día 2",
+    "hipotesis": "Eliminar la memoria de 48 h (que baja la mediana a 1 día de 39,6 a 35,6 cm y el error a 3–7 días hasta un 17,5 %) y recortar a la mitad las subidas del Paute y del Coca desde el día 2 neutraliza el sesgo optimista de +3,00 m a 14 días de sin_memoria.",
+    "promocion": "luis",
+    "por_que": "En el marcador actual (9 dic 23:00), sin_memoria reduce la mediana de error a 1 día de 39,6 cm a 35,6 cm y mejora notablemente los plazos intermedios (a 3 días baja de 1,892 a 1,560 m, y a 7 días de 3,764 a 3,280 m), pero a 14 días empeora el error medio de 5,962 a 6,332 m por un sesgo optimista de +2,995 m. Al combinar sin_memoria con el recorte a la mitad de las subidas prometidas (> 1,0) tanto en serieMazar como en serieCoca desde el día 2, se conserva intacta la ganancia de corto y mediano plazo mientras se frena la sobreestimación de caudales que causa la pérdida a 14 días.",
+    "codigo": "def c_sin_mem_paute_subida_mitad_coca_tope(P, ctx, mod):\n    sm = ctx.get(\"serieMazar\")\n    sc = ctx.get(\"serieCoca\")\n    if not sm or not sc:\n        return None\n    nm = [round(1.0 + 0.5 * (float(x) - 1.0), 4) if (i >= 2 and float(x) > 1.0) else float(x) for i, x in enumerate(sm)]\n    nc = [round(1.0 + 0.5 * (float(x) - 1.0), 4) if (i >= 2 and float(x) > 1.0) else float(x) for i, x in enumerate(sc)]\n    ctx[\"memoria\"] = None\n    ctx[\"serieMazar\"] = nm\n    ctx[\"serieCoca\"] = nc\n    return P, ctx, {\"memoria\": None, \"serieMazar\": nm, \"serieCoca\": nc}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2128.66,
+     2131.41,
+     2131.13
+    ],
+    "candidato_1_7_14": [
+     2128.59,
+     2130.76,
+     2130.26
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieCoca",
+     "serieMazar"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "mem_25_paute_subida_mitad_coca_tope",
+    "nombre": "Memoria al 25 % + subidas del Paute y Coca a la mitad desde día 2",
+    "hipotesis": "Reducir la memoria al 25 % de la cruda (mitad de la del titular) y recortar a la mitad las subidas del Paute y del Coca desde el día 2 disminuye el rezago a 1–3 días sin la dispersión de sin_memoria y corrige el optimismo de +3,20 m a 14 días.",
+    "promocion": "luis",
+    "por_que": "El titular actual (con demanda_real_mem) ya aplica la memoria al 50 %, pero aún arrastra un sesgo de -0,360 m a 1 día y -1,892 m a 3 días por el rezago tras el cambio de régimen, además de un fuerte optimismo a 14 días (sesgo +3,195 m, error medio 5,962 m). Reducir la memoria a la mitad de la actual (25 % de la cruda) acerca el desempeño de 1–3 días al de sin_memoria sin perder toda la amortiguación entre corridas, mientras que recortar al 50 % las subidas de serieMazar y serieCoca desde el día 2 ataca directamente el exceso de agua proyectado a 10 y 14 días.",
+    "codigo": "def c_mem_25_paute_subida_mitad_coca_tope(P, ctx, mod):\n    mem = ctx.get(\"memoria\")\n    sm = ctx.get(\"serieMazar\")\n    sc = ctx.get(\"serieCoca\")\n    if not mem or not sm or not sc:\n        return None\n    nueva_mem = [round(float(x) * 0.5, 2) for x in mem]\n    nm = [round(1.0 + 0.5 * (float(x) - 1.0), 4) if (i >= 2 and float(x) > 1.0) else float(x) for i, x in enumerate(sm)]\n    nc = [round(1.0 + 0.5 * (float(x) - 1.0), 4) if (i >= 2 and float(x) > 1.0) else float(x) for i, x in enumerate(sc)]\n    ctx[\"memoria\"] = nueva_mem\n    ctx[\"serieMazar\"] = nm\n    ctx[\"serieCoca\"] = nc\n    return P, ctx, {\"memoria\": nueva_mem, \"serieMazar\": nm, \"serieCoca\": nc}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2128.66,
+     2131.41,
+     2131.13
+    ],
+    "candidato_1_7_14": [
+     2128.62,
+     2131.09,
+     2130.7
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieCoca",
+     "serieMazar"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "paute_observado_hasta_dia5",
+    "nombre": "Paute con ajuste observado hasta el día 5 y freno del titular a largo plazo",
+    "hipotesis": "Aplicar el factor de ajuste observado entero del Paute en los días 1 a 5 reduce el fuerte sesgo pesimista de corto y mediano plazo (-1,89 m a 3 días y -3,41 m a 5 días), y volver al factor frenado del titular desde el día 6 evita inflar el optimismo a 10–14 días (+3,20 m).",
+    "promocion": "auto",
+    "por_que": "El marcador muestra una marcada asimetría por horizonte en el titular: es muy pesimista de 1 a 5 días (sesgo de -0,36 m a 1 día, -1,89 m a 3 días y -3,41 m a 5 días) porque la lluvia reciente rindió más caudal que el factor amortiguado del titular, pero pasa a ser muy optimista a 10 y 14 días (sesgo +0,57 m y +3,20 m). De igual forma, humedo_completo mejora a 7–14 días pero usar el observado en todo el horizonte cuando es alto agrava el optimismo lejano. Al usar el factor observado de ajuste_paute únicamente en los índices 1 a 5 sobre serieMazarBruta y mantener la serie del titular desde el día 6, se inyecta el agua real en la ventana donde falta sin degradar los plazos de 10 y 14 días.",
+    "codigo": "def c_paute_observado_hasta_dia5(P, ctx, mod):\n    bruta = mod.get(\"serieMazarBruta\")\n    actual = ctx.get(\"serieMazar\")\n    info = mod.get(\"ajuste_paute\") or {}\n    f = info.get(\"observado\")\n    if not bruta or not actual or not isinstance(f, (int, float)):\n        return None\n    f = max(0.0, min(1.5, float(f)))\n    serie = []\n    for i, (a, b) in enumerate(zip(actual, bruta)):\n        if 1 <= i <= 5 and float(b) > 1.0:\n            serie.append(round(1.0 + (float(b) - 1.0) * f, 4))\n        else:\n            serie.append(float(a))\n    if all(abs(x - y) < 1e-4 for x, y in zip(serie, actual)):\n        return None\n    ctx[\"serieMazar\"] = serie\n    return P, ctx, {\"serieMazar\": serie}"
+   },
+   "prueba": {
+    "ok": true,
+    "nota": "devuelve None con los datos de hoy (no aplica hoy)"
+   },
+   "estado": "lista para revisión de Claude"
+  }
+ ],
+ "estado": "3 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-10-sin_mem_paute_subida_mitad_coca_tope"
+}
