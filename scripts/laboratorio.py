@@ -713,6 +713,36 @@ def factor_memoria_titular(aplicados):
     return f
 
 
+def c_mem_25_coca_mitad(P, ctx, mod):
+    mem = ctx.get("memoria")
+    sc = ctx.get("serieCoca")
+    if not mem or not sc:
+        return None
+    nueva_mem = [round(float(x) * 0.5, 2) for x in mem]
+    nueva_coca = [round(1.0 + 0.5 * (float(x) - 1.0), 4) for x in sc]
+    ctx["memoria"] = nueva_mem
+    ctx["serieCoca"] = nueva_coca
+    return P, ctx, {"memoria": nueva_mem, "serieCoca": nueva_coca}
+
+
+CANDIDATOS["mem_25_coca_mitad"] = {"f": c_mem_25_coca_mitad, "promocion": "luis", "origen": "Gemini 2026-12-09", "nombre": "Memoria al 25 % + río Coca a medio camino", "hipotesis": "Reducir la memoria al 25 % de la cruda (la mitad de la del titular) y suavizar el pronóstico del río Coca a medio camino con su serie histórica baja el error a 1 día sin el optimismo de largo plazo (+3,61 m de sesgo a 14 días)."}
+
+
+def c_paute_subida_mitad_coca_tope(P, ctx, mod):
+    sm = ctx.get("serieMazar")
+    sc = ctx.get("serieCoca")
+    if not sm or not sc:
+        return None
+    nm = [round(1.0 + 0.5 * (float(x) - 1.0), 4) if (i >= 2 and float(x) > 1.0) else float(x) for i, x in enumerate(sm)]
+    nc = [round(1.0 + 0.5 * (float(x) - 1.0), 4) if (i >= 2 and float(x) > 1.0) else float(x) for i, x in enumerate(sc)]
+    ctx["serieMazar"] = nm
+    ctx["serieCoca"] = nc
+    return P, ctx, {"serieMazar": nm, "serieCoca": nc}
+
+
+CANDIDATOS["paute_subida_mitad_coca_tope"] = {"f": c_paute_subida_mitad_coca_tope, "promocion": "auto", "origen": "Gemini 2026-12-09", "nombre": "Subidas del Paute y del Coca a la mitad desde el día 2", "hipotesis": "Recortar a la mitad las subidas prometidas (valores > 1,0) tanto en el caudal del Paute como en el río Coca desde el día 2 corrige el sesgo optimista de +1,08 m a 10 días y +3,61 m a 14 días sin alterar el acierto a 1 día."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})

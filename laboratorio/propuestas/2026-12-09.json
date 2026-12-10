@@ -1,0 +1,82 @@
+{
+ "fecha": "2026-12-09",
+ "modelo": "gemini-4-argon",
+ "gasto_mes_usd": 0.935,
+ "lote": {
+  "nombre": "batches/zmyyu9w3f4b9iz5lgsucbp972t9ftjio943w",
+  "enviado": "2026-12-09T14:37-05:00",
+  "recogido": "2026-12-10T00:47-05:00",
+  "estado_lote": "BATCH_STATE_SUCCEEDED"
+ },
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "mem_25_coca_mitad",
+    "nombre": "Memoria al 25 % + río Coca a medio camino",
+    "hipotesis": "Reducir la memoria al 25 % de la cruda (la mitad de la del titular) y suavizar el pronóstico del río Coca a medio camino con su serie histórica baja el error a 1 día sin el optimismo de largo plazo (+3,61 m de sesgo a 14 días).",
+    "promocion": "luis",
+    "por_que": "Con el nuevo titular (demanda_real_mem + dia_semana_suave_coca_real), quitar la memoria baja la mediana a 1 día de 0,455 m a 0,358 m (sin_memoria), pero empeora el error medio a 14 días (6,073 vs 5,693 m) por exceso de optimismo (+3,61 m de sesgo). Por su parte, coca_mitad (que promedia serieCoca con serieCocaRio; como hoy serieCoca ya es el río real, necesitamos anclar hacia la base o reducir el exceso) o simplemente reducir la memoria a la mitad respecto al titular actual junto con moderar las subidas del Coca hacia 1,0 a la mitad frena la descarga excesiva de Paute a 10–14 días.",
+    "codigo": "def c_mem_25_coca_mitad(P, ctx, mod):\n    mem = ctx.get(\"memoria\")\n    sc = ctx.get(\"serieCoca\")\n    if not mem or not sc:\n        return None\n    nueva_mem = [round(float(x) * 0.5, 2) for x in mem]\n    nueva_coca = [round(1.0 + 0.5 * (float(x) - 1.0), 4) for x in sc]\n    ctx[\"memoria\"] = nueva_mem\n    ctx[\"serieCoca\"] = nueva_coca\n    return P, ctx, {\"memoria\": nueva_mem, \"serieCoca\": nueva_coca}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2128.59,
+     2131.7,
+     2131.42
+    ],
+    "candidato_1_7_14": [
+     2128.55,
+     2132.48,
+     2133.91
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieCoca"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "corrige_reciente_24h_suave",
+    "nombre": "Corrección suave del error de las últimas 3 corridas",
+    "hipotesis": "Sumar el 40 % del caudal que corrige el error medio a 1 día de las 3 últimas verificaciones (apagándose con constante de 1,5 días) reduce el sesgo negativo actual de −0,395 m a 1 día y −1,912 m a 3 días sin sobrecorregir cuando la crecida cede.",
+    "promocion": "luis",
+    "por_que": "En recientes_1d el titular tuvo errores de −0,76 a −0,05 m durante la subida del 8–9 de diciembre (sesgo semanal −0,395 m a 1 día y −1,002 m a 2 días). Los candidatos corrige_error_3 y corrige_error_6 usan el 100 % del error, lo cual sobrecorrige cuando el error ya se está cerrando (de −0,76 a −0,05 m en 7 horas); aplicar solo el 40 % dando doble peso a la verificación más reciente corrige la inercia sin pasarse a 2–3 días.",
+    "codigo": "def c_corrige_reciente_24h_suave(P, ctx, mod):\n    ac = mod.get(\"aciertos\") or {}\n    rec = [x for x in (ac.get(\"recientes_1d\") or []) if isinstance(x.get(\"err\"), (int, float))]\n    if len(rec) < 3:\n        return None\n    rec = sorted(rec, key=lambda x: x[\"obj_ts\"])[-3:]\n    e = (rec[0][\"err\"] + 2.0 * rec[1][\"err\"] + 3.0 * rec[2][\"err\"]) / 6.0\n    c = mod.get(\"curva_mazar\") or {\"a\": 3.6595, \"b\": 0.12497}\n    dvdz = c[\"a\"] + c[\"b\"] * max(0.0, float(ctx[\"cota\"]) - 2115.0)\n    q0 = -0.4 * e * dvdz / 0.0864\n    q0 = max(-35.0, min(35.0, q0))\n    base = list(ctx.get(\"memoria\") or [])\n    corr = [q0 * math.exp(-d / 1.5) for d in range(60)]\n    n = max(len(base), len(corr))\n    out = [round((base[i] if i < len(base) else 0.0) + (corr[i] if i < len(corr) else 0.0), 2) for i in range(n)]\n    ctx[\"memoria\"] = out\n    return P, ctx, {\"memoria\": out}"
+   },
+   "estado": "rechazada por validación: no se permite Lambda"
+  },
+  {
+   "propuesta": {
+    "id": "paute_subida_mitad_coca_tope",
+    "nombre": "Subidas del Paute y del Coca a la mitad desde el día 2",
+    "hipotesis": "Recortar a la mitad las subidas prometidas (valores > 1,0) tanto en el caudal del Paute como en el río Coca desde el día 2 corrige el sesgo optimista de +1,08 m a 10 días y +3,61 m a 14 días sin alterar el acierto a 1 día.",
+    "promocion": "auto",
+    "por_que": "El marcador muestra una inversión fuerte del sesgo del titular: es pesimista de 1 a 5 días (−0,395 m a −3,157 m), pero muy optimista a 10 y 14 días (+1,077 m y +3,611 m, con error medio de 5,693 m a 14 días) porque acumula las subidas de lluvia del Paute y de GloFAS en el Coca. Dejar intactos los días 0 y 1 conserva el corto plazo y amortiguar al 50 % los excesos sobre el caudal actual desde el día 2 ataca directamente el sobreoptimismo de mediano plazo.",
+    "codigo": "def c_paute_subida_mitad_coca_tope(P, ctx, mod):\n    sm = ctx.get(\"serieMazar\")\n    sc = ctx.get(\"serieCoca\")\n    if not sm or not sc:\n        return None\n    nm = [round(1.0 + 0.5 * (float(x) - 1.0), 4) if (i >= 2 and float(x) > 1.0) else float(x) for i, x in enumerate(sm)]\n    nc = [round(1.0 + 0.5 * (float(x) - 1.0), 4) if (i >= 2 and float(x) > 1.0) else float(x) for i, x in enumerate(sc)]\n    ctx[\"serieMazar\"] = nm\n    ctx[\"serieCoca\"] = nc\n    return P, ctx, {\"serieMazar\": nm, \"serieCoca\": nc}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2128.59,
+     2131.7,
+     2131.42
+    ],
+    "candidato_1_7_14": [
+     2128.59,
+     2131.7,
+     2131.42
+    ],
+    "cambios_mod": [
+     "serieCoca",
+     "serieMazar"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  }
+ ],
+ "estado": "2 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-09-mem_25_coca_mitad"
+}
