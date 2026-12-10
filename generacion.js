@@ -71,6 +71,11 @@
       <div class="g-kpis" id="g-anual-kpis"></div>
       <div class="g-legend"><span><i style="background:var(--g-real);height:10px"></i>promedio del año</span><span><i style="background:var(--g-warn);border-radius:50%;height:10px;width:10px"></i>día más alto</span></div>
       <div style="max-width:760px"><svg id="g-anual" role="img" aria-label="Demanda media de cada año y su día más alto" style="width:100%;height:auto"></svg></div><p class="g-note" id="g-anual-nota"></p></div>
+      <div class="g-box g-col" id="g-anios-box" hidden><div class="g-head"><div><h3 class="g-h3">Cada año, día a día</h3><div class="g-sub">Demanda nacional de cada día (promedio de 7 días, MW) · Cenace</div></div>
+      <div class="g-seg" role="group" aria-label="Periodo" id="g-anios-rango"><button type="button" data-r="año" aria-pressed="true">Todo el año</button><button type="button" data-r="90" aria-pressed="false">Últimos 90 días</button></div></div>
+      <div id="g-anios-chips" style="display:flex;flex-wrap:wrap;gap:6px" role="group" aria-label="Años a mostrar"></div>
+      <div style="max-width:820px"><svg id="g-anios" role="img" aria-label="Demanda de cada día por año" style="width:100%;height:auto"></svg></div>
+      <p class="g-note" id="g-anios-nota"></p></div>
       <div class="g-box g-col"><div class="g-head"><div><h3 class="g-h3">Por empresa distribuidora</h3><div class="g-sub" id="g-dist-sub">Lectura del Cenace en este momento</div></div>${selRango("dist")}</div>
       <div id="g-dist" style="display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(128px,1fr))"></div></div>
       <p class="g-note" id="g-dem-nota"></p>`,
@@ -622,7 +627,47 @@
       g += `<text x="${x + w / 2}" y="${H - 12}" font-size="12" text-anchor="middle" fill="var(--g-muted)">${a.anio}${cur ? "*" : ""}</text>`;
     });
     const sv = $("g-anual"); sv.setAttribute("viewBox", `0 0 ${W} ${H}`); sv.innerHTML = g;
+    anios();
     $("g-anual-nota").textContent = `*${yA} hasta el ${fecha(ANUAL.hasta)}. 2024 bajó por los apagones de septiembre a diciembre. El promedio del día no es el pico: en las noches de días laborables suele pasar de 5.000 MW. Fuente: Cenace (balance diario y lecturas cada media hora; el pico es generación + importación − exportación). Años anteriores a ${A[0].anio}, en revisión.`;
+  }
+  // "2026 frente a años anteriores" (Luis 10 dic): una línea por año, con botones para mostrar u ocultar cada año.
+  const COL_ANIO = ["#94a3b8", "#a78bfa", "#34d399", "#f59e0b", "#f472b6", "var(--g-real)"];
+  let ANIOS_ON = null, ANIOS_R = "año";
+  function anios() {
+    const S = (ANUAL && ANUAL.series) || {}, ys = Object.keys(S).sort(), box = $("g-anios-box");
+    if (!box) return;
+    if (!ys.length) { box.hidden = true; return; }
+    box.hidden = false;
+    if (!ANIOS_ON) ANIOS_ON = new Set(ys);
+    const col = y => COL_ANIO[Math.max(0, COL_ANIO.length - (ys.length - ys.indexOf(y)))];
+    const ch = $("g-anios-chips");
+    if (!ch.childElementCount) {
+      ch.innerHTML = ys.map(y => `<button type="button" data-y="${y}" style="display:inline-flex;align-items:center;gap:6px;border:1px solid var(--g-line);background:transparent;color:var(--g-ink);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;min-height:36px"><i style="width:12px;height:4px;border-radius:2px;background:${col(y)}"></i>${y}</button>`).join("");
+      ch.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { const y = b.dataset.y; ANIOS_ON.has(y) ? ANIOS_ON.delete(y) : ANIOS_ON.add(y); anios(); }));
+      $("g-anios-rango").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { ANIOS_R = b.dataset.r; anios(); }));
+    }
+    ch.querySelectorAll("button").forEach(b => { const a = ANIOS_ON.has(b.dataset.y); b.setAttribute("aria-pressed", a); b.style.opacity = a ? 1 : 0.45; });
+    const ult = S[ys[ys.length - 1]], dFin = ult[ult.length - 1][0];
+    if (dFin < 30) ANIOS_R = "año";   // a inicios de año no hay 90 días del año en curso
+    $("g-anios-rango").hidden = dFin < 30;
+    $("g-anios-rango").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === ANIOS_R));
+    const d0 = ANIOS_R === "90" ? Math.max(1, dFin - 89) : 1, d1 = ANIOS_R === "90" ? dFin : 366;
+    const vis = ys.filter(y => ANIOS_ON.has(y)).map(y => [y, S[y].filter(p => p[0] >= d0 && p[0] <= d1)]);
+    const vals = vis.flatMap(([, p]) => p.map(q => q[1]));
+    const mn = vals.length ? Math.floor(Math.min(...vals) / 500) * 500 : 2500, mx = vals.length ? Math.ceil(Math.max(...vals) / 500) * 500 : 5000;
+    const W = 640, H = 280, L = 46, B = 30, T = 12;
+    const sx = d => L + (W - L - 8) * (d - d0) / Math.max(1, d1 - d0), sy = v => T + (H - T - B) * (1 - (v - mn) / Math.max(1, mx - mn));
+    let g = "";
+    for (let v = mn; v <= mx; v += 500) g += `<line x1="${L}" x2="${W - 6}" y1="${sy(v)}" y2="${sy(v)}" stroke="var(--g-line)"/><text x="${L - 6}" y="${sy(v) + 4}" font-size="11" text-anchor="end" fill="var(--g-muted)">${f(v)}</text>`;
+    const MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"], INI = [1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335];
+    INI.forEach((d, i) => { if (d >= d0 && d <= d1) g += `<text x="${sx(d) + 4}" y="${H - 10}" font-size="11" fill="var(--g-muted)">${MES[i]}</text>`; });
+    for (const [y, p] of vis) {
+      if (!p.length) continue;
+      const cur = y === ys[ys.length - 1];
+      g += `<polyline points="${p.map(q => sx(q[0]).toFixed(1) + "," + sy(q[1]).toFixed(1)).join(" ")}" fill="none" stroke="${col(y)}" stroke-width="${cur ? 3 : 1.8}" stroke-linejoin="round"><title>${y}</title></polyline>`;
+    }
+    const sv = $("g-anios"); sv.setAttribute("viewBox", `0 0 ${W} ${H}`); sv.innerHTML = g;
+    $("g-anios-nota").textContent = `Toca un año para mostrarlo u ocultarlo. En 2024 se ve la caída por los apagones de septiembre a diciembre; a fines de marzo de 2026, la baja coincide con la orden de que las empresas privadas usen su propia generación (17 mar). Fuente: Cenace (balance diario). Años anteriores a ${ys[0]}, en revisión.`;
   }
   function distribuidoras() {
     if (!DIST) {
