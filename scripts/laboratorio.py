@@ -7020,3 +7020,149 @@ _cand_3nov("coca_tope_medido", c_coca_tope_medido, "Coca Codo topado en su mayor
            "diario (MWh/horas, ≥ 20 h) de los 3 últimos días cerrados. Distinto de ccs_por_regimen (rendimiento por régimen del "
            "río) y coca_crecida_historia (paro por crecida). Espera +1 % a 1 día(s) (efecto pequeño, del mismo signo que el "
            "riesgo de Mazar en 0).", origen=_OR_C9D + " (retador)")
+
+
+# ───────────── Auditor 10 dic: lotes de Gemini del 9 y 10 dic (armados con piezas; revisor Claude independiente) ─────────────
+def _subidas_mitad_desde_dia2(serie):
+    """Desde el día 2, las subidas (> 1) de una serie de factores quedan a la mitad: 1 + 0,5·(x − 1). Bajadas y días 0–1 iguales."""
+    return [round(1.0 + 0.5 * (float(x) - 1.0), 4) if (i >= 2 and float(x) > 1.0) else float(x) for i, x in enumerate(serie)]
+
+
+def c_paute_subida_mitad_coca_tope(P, ctx, mod):
+    """Gemini 9 dic: subidas del Paute (serieMazar) y del río Coca (serieCoca) a la mitad desde el día 2."""
+    sm, sc = ctx.get("serieMazar"), ctx.get("serieCoca")
+    if not sm or not sc:
+        return None
+    nm, nc = _subidas_mitad_desde_dia2(sm), _subidas_mitad_desde_dia2(sc)
+    ctx["serieMazar"], ctx["serieCoca"] = nm, nc
+    return P, ctx, {"serieMazar": nm, "serieCoca": nc}
+
+
+def _coca_desvio_mitad(P, ctx, mod):
+    """Gemini 9 dic (pieza): la serie del río Coca a medio camino de 1 (sin cambio): 1 + 0,5·(x − 1) en todos los días."""
+    sc = ctx.get("serieCoca")
+    if not sc:
+        return None
+    nc = [round(1.0 + 0.5 * (float(x) - 1.0), 4) for x in sc]
+    ctx["serieCoca"] = nc
+    return P, ctx, {"serieCoca": nc}
+
+
+def c_mem_25_coca_mitad(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_memoria_mitad, _coca_desvio_mitad)
+
+
+def c_sin_mem_paute_subida_mitad_coca_tope(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_sin_memoria, c_paute_subida_mitad_coca_tope)
+
+
+def c_mem_25_paute_subida_mitad_coca_tope(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_memoria_mitad, c_paute_subida_mitad_coca_tope)
+
+
+def c_paute_observado_hasta_dia5(P, ctx, mod):
+    """Gemini 10 dic: días 1–5, las subidas del Paute con el factor observado entero (tope 1,5, como _paute_fuerza); día 0 y
+    días ≥ 6 = titular (factor frenado)."""
+    bruta, actual = mod.get("serieMazarBruta"), ctx.get("serieMazar")
+    f = (mod.get("ajuste_paute") or {}).get("observado")
+    if not bruta or not actual or not isinstance(f, (int, float)):
+        return None
+    f = max(0.0, min(1.5, float(f)))
+    serie = [round(1.0 + (float(b) - 1.0) * f, 4) if (1 <= i <= 5 and float(b) > 1.0) else float(a)
+             for i, (a, b) in enumerate(zip(actual, bruta))]
+    if all(abs(x - float(y)) < 1e-4 for x, y in zip(serie, actual)):
+        return None
+    ctx["serieMazar"] = serie
+    return P, ctx, {"serieMazar": serie}
+
+
+_OR_G9D, _OR_G10D = "Gemini 2026-12-09", "Gemini 2026-12-10"
+CANDIDATOS["paute_subida_mitad_coca_tope"] = {"f": c_paute_subida_mitad_coca_tope, "promocion": "luis", "origen": _OR_G9D,
+    "nombre": "Subidas del Paute y del Coca a la mitad desde el día 2",
+    "hipotesis": "Gemini 9 dic: recortar a la mitad las subidas prometidas (> 1) del Paute y del río Coca desde el día 2 corrige el "
+                 "optimismo a 10–14 días sin tocar el día 1. Promoción 'luis' (cambia la serie aprendida por una regla fija). Días 0–1 = "
+                 "titular: a 1 día ≈ 0 %, así que no puede pasar a titular (solo medición, versión intermedia de subidas_cero y subidas_medidas). Riesgo del revisor: recortar subidas baja la cota y el titular ya es pesimista a 3–5 días (sesgo −1,81 y −3,81 m). Espera +2 % a 14 días."}
+CANDIDATOS["mem_25_coca_mitad"] = {"f": c_mem_25_coca_mitad, "promocion": "luis", "origen": _OR_G9D,
+    "nombre": "Memoria al 25 % + río Coca a medio camino de 1",
+    "hipotesis": "Gemini 9 dic, armado por el auditor (memoria_mitad + serie del Coca 1 + 0,5·(x − 1) en todos los días). "
+                 "Corregida por el revisor: con el Coca en bajada (hoy 0,71 a 7 días), acercarlo a 1 sube la cota (+0,52 m a 7 días y +1,65 a 14 frente al titular); ataca el pesimismo a 3–7 días (sesgo −1,81 m a 3 y −1,31 a 7) con riesgo de más optimismo a 14 (+2,57 m). Toca el día 1. Espera +0 % a 1 día y +2 % a 7 días; puede empeorar a 14."}
+CANDIDATOS["sin_mem_paute_subida_mitad_coca_tope"] = {"f": c_sin_mem_paute_subida_mitad_coca_tope, "promocion": "luis", "origen": _OR_G10D,
+    "nombre": "Sin memoria + subidas del Paute y del Coca a la mitad desde el día 2",
+    "hipotesis": "Gemini 10 dic, armado por el auditor (sin_memoria + paute_subida_mitad_coca_tope). sin_memoria pierde hoy −10,9 % a 1 "
+                 "día (8 días) y gana +10,6 % a 7 días; el recorte busca quitarle el −5,2 % a 14 días. Combinación de piezas con 0 días "
+                 "(la pieza nueva entra hoy). La pieza no toca el día 1: a 1 día ≈ sin_memoria (≈ −11 %), no puede pasar a titular; mide si el recorte le quita el −5,2 % a 14 días (revisor: el sesgo a 14 d de sin_memoria, +2,48 m, es casi el del titular, +2,57). Espera +2 % a 14 días."}
+CANDIDATOS["mem_25_paute_subida_mitad_coca_tope"] = {"f": c_mem_25_paute_subida_mitad_coca_tope, "promocion": "luis", "origen": _OR_G10D,
+    "nombre": "Memoria al 25 % + subidas del Paute y del Coca a la mitad desde el día 2",
+    "hipotesis": "Gemini 10 dic, armado por el auditor (memoria_mitad + paute_subida_mitad_coca_tope; con demanda_real_mem en el titular la memoria queda al 25 % de la cruda). A 1 día ≈ memoria_mitad (hoy −1,7 %, empate). Espera ≈ −2 % a 1 día y +2 % a 14 días."}
+CANDIDATOS["paute_observado_hasta_dia5"] = {"f": c_paute_observado_hasta_dia5, "promocion": "luis", "origen": _OR_G10D,
+    "nombre": "Paute con el ajuste observado entero en los días 1–5",
+    "hipotesis": "Gemini 10 dic: el titular es pesimista a 3–5 días (sesgo −1,81 m a 3 días y −3,81 m a 5 días en el marcador del 10 "
+                 "dic); con el factor observado (hoy 1,68, topado en 1,5) en vez del frenado (1,13) en los días 1–5 llega más agua; desde "
+                 "el día 6 = titular para no inflar el optimismo a 10–14 días. Promoción 'luis' (como paute_descuento_largo: cambia el "
+                 "freno aprendido). Es la versión de días 1–5 de paute_ajuste_completo (retirado el 13 nov: +0,1 % a 1 d, −0,2 % a 7 d, +24 % a 14 d). Espera +2 % a 3 días."}
+
+
+# ───────────── Auditor 10 dic: cerebro de Mazar 10 dic (investigador; aprobación permanente de Luis, 7 nov) ─────────────
+_OR_C10D = "cerebro 2026-12-10"
+_APM_TERCILES = (41.0, 68.5)   # m³/s, media Celec de 3 días cerrados, terciles de los 365 días al 9 dic. CONGELADO 2026-12-10
+_APM_VENTANA, _APM_MIN_DIAS = 45, 3   # revisor: guardar_paute conserva 45 días
+
+
+def _apm_estado(celec, d0):
+    v = [celec.get((d0 - timedelta(days=i)).isoformat()) for i in (1, 2, 3)]
+    if any(x is None for x in v):
+        return None
+    m = sum(float(x) for x in v) / 3.0
+    return 0 if m < _APM_TERCILES[0] else (1 if m < _APM_TERCILES[1] else 2)
+
+
+def c_ajuste_paute_cuenca_mojada(P, ctx, mod):
+    """Investigador 10 dic ('ajuste_paute_cuenca_mojada'): el factor de ajuste_paute (cuánto de la subida que promete la lluvia llega
+    de verdad) se calcula solo con los pronósticos guardados cuyo estado de la cuenca (media Celec de los 3 días cerrados antes de
+    emitirlos: seca < 41, media < 68,5, mojada ≥ 68,5 m³/s; terciles congelados) es el mismo que hoy. Mismo cálculo que el robot
+    (peso mitad cada 3 días, tope 0–1,2, freno n/(n+10)), ventana 45 días, solo días ya medidos (< hoy). Con < 3 días de ese
+    estado no corre. Se aplica a las subidas (bruta > 1) como _paute_fuerza."""
+    ts, bruta = mod.get("_ts"), mod.get("serieMazarBruta")
+    if not ts or not bruta or P.get("wPaute") != "auto":
+        return None
+    hoy = _ts_dt(ts).date()
+    celec = {k: v.get("q") for k, v in (_leer(os.path.join("historial", "celec_diario.json"), {}) or {}).items()
+             if isinstance(v, dict) and isinstance(v.get("q"), (int, float)) and k < hoy.isoformat()}
+    e_hoy = _apm_estado(celec, hoy)
+    if e_hoy is None:
+        return None
+    num = den = 0.0; dias = set()
+    for p in _leer(os.path.join("registro", "paute_predicciones.json"), []) or []:
+        try:
+            t0 = _ts_dt(p["ts"]); q0 = float(p.get("q0") or 0); serie = p.get("serie") or []
+        except Exception:
+            continue
+        if q0 <= 0 or not serie or t0.date() >= hoy or (hoy - t0.date()).days > _APM_VENTANA:
+            continue
+        if _apm_estado(celec, t0.date()) != e_hoy:
+            continue
+        w = 0.5 ** ((hoy - t0.date()).days / 3.0)
+        for k in range(1, min(8, len(serie))):
+            d = (t0 + timedelta(days=k)).date().isoformat()
+            if d not in celec:
+                continue
+            prom = q0 * float(serie[k]) - q0
+            if prom > 2:
+                num += w * (float(celec[d]) - q0); den += w * prom; dias.add(t0.date())
+    n = len(dias)
+    if n < _APM_MIN_DIAS or den <= 0:
+        return None
+    c = 1 + (max(0.0, min(1.2, num / den)) - 1) * n / (n + 10)
+    actual = ctx.get("serieMazar") or bruta
+    serie = [round(1 + (float(b) - 1) * c, 4) if float(b) > 1 else float(a) for a, b in zip(actual, bruta)]
+    ctx["serieMazar"] = serie
+    return P, ctx, {"serieMazar": serie, "estado_cuenca": ["seca", "media", "mojada"][e_hoy], "factor": round(c, 3), "dias": n}
+
+
+_cand_3nov("ajuste_paute_cuenca_mojada", c_ajuste_paute_cuenca_mojada, "Respuesta del Paute a la lluvia según la humedad de la cuenca",
+           "Investigador 10 dic: la misma lluvia da más caudal con la cuenca mojada (8 dic: ~15 mm dieron 157 m³/s; 4 dic: 27 mm sobre "
+           "cuenca seca dieron 58 → 115). El titular usa un solo factor (hoy 1,13; observado 1,68 en 19 días). Aquí el factor sale "
+           "solo de los pronósticos emitidos con la cuenca en el mismo tercil que hoy (media Celec de 3 días cerrados; terciles 41 y "
+           "68,5 m³/s, CONGELADOS 2026-12-10). Ojo del auditor: con los datos al 10 dic la cuenca mojada tiene 2 días y su cociente "
+           "sale negativo (recesiones): hoy no corre; seca 0,59 (26 días), media 1,44 (10 días) sin pesos; revisor: con 3 días mojados el factor saldría ~0,77, al revés de la hipótesis (medición válida). Espera +2 % a 3 día(s) (prudente).",
+           origen=_OR_C10D + " (investigador)")
