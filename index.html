@@ -439,14 +439,28 @@ let MW_PER_M3S_PAUTE = 9.0;    // solo para textos de respaldo
 const PAUTE_MAX = 1757;
 const AC_MW_PER_C = 50;
 const ccsMW = q => ModeloMazar.ccsMW(q);
+// 11 dic (Luis): si la persona MUEVE a mano la barra de cortes, ese valor se aplica todos los días
+// (con "sin días de corte" la barra no movía la curva). Los escenarios (hoy, peor…) mantienen el calendario de cortes.
+let CUT_MANUAL = false;
+function contextoP(P){
+  const ctx = contexto();
+  if (CUT_MANUAL && DATA.hoy && Math.abs((+P.cut || 0) - (+DATA.hoy.cut || 0)) > 5) { ctx.cutDias = null; ctx.cutPlan = null; }
+  return ctx;
+}
 function contexto(){
   const m = DATA.modelo || {};
   return {cota: COTA_HOY, inicio: START, diaSemana0: m.diaSemana0, amaluzaCota: m.amaluzaCota, amaluzaRitmo: m.amaluzaRitmo,
           deltaDia: m.deltaDia, cutDias: m.cutDias, feriados: m.feriados, cutPlan: m.cutPlan, ajuste: m.ajuste, serieMazar: m.serieMazar, serieCoca: m.serieCoca, memoria: m.memoria, horizonte: HORIZON};
 }
 function simulate(P){
+  const ctx = contextoP(P);
   return ModeloMazar.simular({qMazar:P.qMazar, qCoca:P.qCoca, wPaute:P.wPaute, wCoca:P.wCoca,
-    demanda: P.dBase + AC_MW_PER_C*(P.tCosta-32), cut:P.cut, imp:P.imp, therm:P.therm, other:P.other}, contexto());
+    demanda: P.dBase + AC_MW_PER_C*(P.tCosta-32), cut:P.cut, imp:P.imp, therm:P.therm, other:P.other}, ctx);
+}
+// 11 dic: sin ningún día con cortes ni cortes anunciados, el valor de hoy es 0 MW (no el ahorro de un día con cortes)
+function cortesDeHoy(){
+  const m = DATA.modelo || {};
+  if (DATA.hoy && Array.isArray(m.cutDias) && m.cutDias.every(x => !x) && !(m.cutPlan || []).some(v => v != null && v !== false)) DATA.hoy.cut = 0;
 }
 
 /* ===== Controles ===== */
@@ -512,6 +526,7 @@ function read(){
 }
 function setPreset(name){
   const p=PRESETS[name];
+  CUT_MANUAL = false;
   IDS.forEach(id=>{el(id).value=p[id];});
   document.querySelectorAll(".presets button").forEach(b=>b.setAttribute("aria-pressed", b.dataset.p===name?"true":"false"));
   render();
@@ -688,7 +703,7 @@ function drawProb(P){
   const u = parseFloat(el("probUmbral").value);
   const Pa = {...P, wPaute:"auto", wCoca:"auto"};
   const dem = {qMazar:Pa.qMazar, qCoca:Pa.qCoca, wPaute:"auto", wCoca:"auto", demanda:Pa.dBase + AC_MW_PER_C*(Pa.tCosta-32), cut:Pa.cut, imp:Pa.imp, therm:Pa.therm, other:Pa.other};
-  const ctxA = contexto(), ctxB = {...contexto(), serieMazar: M.serieMazarSeca || M.serieMazar};
+  const ctxA = contextoP(P), ctxB = {...contextoP(P), serieMazar: M.serieMazarSeca || M.serieMazar};
   const pA = ModeloMazar.probabilidades(ModeloMazar.simular(dem, ctxA), M.ratios_percentiles, COTA_HOY, u, [7,14,30]);
   const pB = ModeloMazar.probabilidades(ModeloMazar.simular(dem, ctxB), M.ratios_percentiles, COTA_HOY, u, [7,14,30]);
   const barra = (p, color) => `<div style="display:flex;align-items:center;gap:10px"><div style="flex:1;height:18px;background:var(--line);border-radius:5px;overflow:hidden"><div style="width:${Math.max(1.5,p*100)}%;height:100%;background:${color};border-radius:5px"></div></div><b class="num" style="min-width:3.2em;text-align:right">${fmt(p*100)} %</b></div>`;
@@ -795,6 +810,7 @@ function drawTable(R){
 
 el("probUmbral").addEventListener("change", render);
 IDS.forEach(id=>el(id).addEventListener("input",()=>{
+  if (id === "cut") CUT_MANUAL = true;
   document.querySelectorAll(".presets button").forEach(b=>b.setAttribute("aria-pressed","false"));
   render();
 }));
@@ -804,7 +820,7 @@ new MutationObserver(render).observe(document.documentElement,{attributes:true,a
 buildPresets(); applyTexts(); setPreset("hoy");
 fetch("datos.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{
   if(!j||!j.cota) return;
-  DATA = j; applyData(); buildPresets(); applyTexts(); setPreset("hoy");
+  DATA = j; cortesDeHoy(); applyData(); buildPresets(); applyTexts(); setPreset("hoy");
 }).catch(()=>{});
 </script>
 <style>
