@@ -713,6 +713,61 @@ def factor_memoria_titular(aplicados):
     return f
 
 
+def c_corrige_reciente_24h_suave(P, ctx, mod):
+    ac = mod.get("aciertos") or {}
+    rec = [x for x in (ac.get("recientes_1d") or []) if isinstance(x.get("err"), (int, float))]
+    if len(rec) < 4:
+        return None
+    e = sum(x["err"] for x in rec) / len(rec)
+    if abs(e) < 0.05:
+        return None
+    c = mod.get("curva_mazar") or {"a": 3.6595, "b": 0.12497}
+    dvdz = c["a"] + c["b"] * max(0.0, float(ctx["cota"]) - 2115.0)
+    q0 = -0.5 * e * dvdz / 0.0864
+    q0 = max(-35.0, min(35.0, q0))
+    corr = [q0 * math.exp(-d / 1.0) for d in range(60)]
+    base = list(ctx.get("memoria") or [])
+    n = max(len(base), len(corr))
+    out = [round((base[i] if i < len(base) else 0.0) + (corr[i] if i < len(corr) else 0.0), 2) for i in range(n)]
+    ctx["memoria"] = out
+    return P, ctx, {"memoria": out}
+
+
+CANDIDATOS["corrige_reciente_24h_suave"] = {"f": c_corrige_reciente_24h_suave, "promocion": "luis", "origen": "Gemini 2026-12-11", "nombre": "Corrección suave del error reciente (24 h)", "hipotesis": "Corregir a la mitad el caudal que explica el error medio de las últimas 8 verificaciones a 1 día (con tope de ±35 m³/s y decaimiento exponencial de 1 día) reduce los errores sistemáticos como el +1,09 m del 10 dic hacia la meta de 5 cm sin sobrecorregir a 3 y 7 días."}
+
+
+def c_coca_desvio_mitad(P, ctx, mod):
+    s = ctx.get("serieCoca")
+    if not s:
+        return None
+    nueva = [round(1.0 + 0.5 * (float(x) - 1.0), 4) for x in s]
+    ctx["serieCoca"] = nueva
+    return P, ctx, {"serieCoca": nueva}
+
+
+CANDIDATOS["coca_desvio_mitad"] = {"f": c_coca_desvio_mitad, "promocion": "luis", "origen": "Gemini 2026-12-11", "nombre": "Variación del río Coca a la mitad", "hipotesis": "Reducir a la mitad las variaciones relativas del pronóstico del río Coca respecto al caudal de hoy (1 + 0,5 × (serie − 1)) disminuye el pesimismo de 3 a 7 días cuando el pronóstico baja y frena el optimismo a 14 días cuando promete subidas."}
+
+
+def c_paute_subida_50_desde_dia6(P, ctx, mod):
+    s = ctx.get("serieMazar")
+    if not s or len(s) <= 6:
+        return None
+    nueva = list(s)
+    cambio = False
+    for i in range(6, len(nueva)):
+        v = float(nueva[i])
+        if v > 1.0:
+            nueva[i] = round(1.0 + 0.5 * (v - 1.0), 4)
+            cambio = True
+    if not cambio:
+        return None
+    ctx["serieMazar"] = nueva
+    return P, ctx, {"serieMazar": nueva}
+
+
+CANDIDATOS["paute_subida_50_desde_dia6"] = {"f": c_paute_subida_50_desde_dia6, "promocion": "luis", "origen": "Gemini 2026-12-11", "nombre": "Subidas del Paute a la mitad desde el día 6", "hipotesis": "Mantener la serie de caudal del titular en los días 0 a 5 y recortar a la mitad las subidas prometidas (> 1) en el Paute únicamente desde el día 6 reduce el sesgo optimista a 14 días (+2,16 m) sin empeorar el sesgo pesimista de 3 a 5 días (−1,69 a −3,96 m)."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})
