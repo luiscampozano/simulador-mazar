@@ -1,0 +1,84 @@
+{
+ "fecha": "2026-12-11",
+ "modelo": "gemini-4-argon",
+ "gasto_mes_usd": 1.151,
+ "lote": {
+  "nombre": "batches/xqtwndeoi31yzglgdjwbr1v6ybt52mpjg34u",
+  "enviado": "2026-12-11T02:39-05:00",
+  "recogido": "2026-12-11T03:36-05:00",
+  "estado_lote": "BATCH_STATE_SUCCEEDED"
+ },
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "corrige_reciente_24h_suave",
+    "nombre": "Corrección suave del error reciente (24 h)",
+    "hipotesis": "Corregir a la mitad el caudal que explica el error medio de las últimas 8 verificaciones a 1 día (con tope de ±35 m³/s y decaimiento exponencial de 1 día) reduce los errores sistemáticos como el +1,09 m del 10 dic hacia la meta de 5 cm sin sobrecorregir a 3 y 7 días.",
+    "promocion": "luis",
+    "por_que": "En las 8 corridas recientes verificadas (recientes_1d del 10–11 dic), el titular tuvo un error persistente y uniforme de +1,03 a +1,16 m (sobrestimó la subida tras el pico de caudal). Los candidatos corrige_error_3 y corrige_error_6 usan el 100 % del error con tope de 60 m³/s, lo que sobrecorrige en cambios de régimen y empeora a 2–3 días. Usar el promedio de las 8 verificaciones al 50 % de fuerza y tope de 35 m³/s amortigua el error de corto plazo sin desestabilizar los plazos medios.",
+    "codigo": "def c_corrige_reciente_24h_suave(P, ctx, mod):\n    ac = mod.get(\"aciertos\") or {}\n    rec = [x for x in (ac.get(\"recientes_1d\") or []) if isinstance(x.get(\"err\"), (int, float))]\n    if len(rec) < 4:\n        return None\n    e = sum(x[\"err\"] for x in rec) / len(rec)\n    if abs(e) < 0.05:\n        return None\n    c = mod.get(\"curva_mazar\") or {\"a\": 3.6595, \"b\": 0.12497}\n    dvdz = c[\"a\"] + c[\"b\"] * max(0.0, float(ctx[\"cota\"]) - 2115.0)\n    q0 = -0.5 * e * dvdz / 0.0864\n    q0 = max(-35.0, min(35.0, q0))\n    corr = [q0 * math.exp(-d / 1.0) for d in range(60)]\n    base = list(ctx.get(\"memoria\") or [])\n    n = max(len(base), len(corr))\n    out = [round((base[i] if i < len(base) else 0.0) + (corr[i] if i < len(corr) else 0.0), 2) for i in range(n)]\n    ctx[\"memoria\"] = out\n    return P, ctx, {\"memoria\": out}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2128.51,
+     2127.66,
+     2124.6
+    ],
+    "candidato_1_7_14": [
+     2127.98,
+     2126.8,
+     2123.66
+    ],
+    "cambios_mod": [
+     "memoria"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "coca_desvio_mitad",
+    "nombre": "Variación del río Coca a la mitad",
+    "hipotesis": "Reducir a la mitad las variaciones relativas del pronóstico del río Coca respecto al caudal de hoy (1 + 0,5 × (serie − 1)) disminuye el pesimismo de 3 a 7 días cuando el pronóstico baja y frena el optimismo a 14 días cuando promete subidas.",
+    "promocion": "luis",
+    "por_que": "El marcador muestra que el titular (que usa la serie del río Coca real) tiene un fuerte sesgo negativo a 3 y 5 días (−1,69 m y −3,96 m) porque el pronóstico GloFAS baja rápido tras una crecida, y sesgo positivo a 14 días (+2,16 m). En IDEAS.md (10 dic) quedó anotado como pendiente del revisor medir la pieza _coca_desvio_mitad sola (que hoy solo corre combinada en mem_25_coca_mitad) para aislar su efecto en todos los plazos.",
+    "codigo": "def c_coca_desvio_mitad(P, ctx, mod):\n    s = ctx.get(\"serieCoca\")\n    if not s:\n        return None\n    nueva = [round(1.0 + 0.5 * (float(x) - 1.0), 4) for x in s]\n    ctx[\"serieCoca\"] = nueva\n    return P, ctx, {\"serieCoca\": nueva}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2128.51,
+     2127.66,
+     2124.6
+    ],
+    "candidato_1_7_14": [
+     2128.53,
+     2128.71,
+     2127.33
+    ],
+    "cambios_mod": [
+     "serieCoca"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "paute_subida_50_desde_dia6",
+    "nombre": "Subidas del Paute a la mitad desde el día 6",
+    "hipotesis": "Mantener la serie de caudal del titular en los días 0 a 5 y recortar a la mitad las subidas prometidas (> 1) en el Paute únicamente desde el día 6 reduce el sesgo optimista a 14 días (+2,16 m) sin empeorar el sesgo pesimista de 3 a 5 días (−1,69 a −3,96 m).",
+    "promocion": "luis",
+    "por_que": "En el marcador del 11 dic, el titular es muy pesimista hasta el día 5 (sesgo −1,69 m a 3 días y −3,96 m a 5 días), pero pasa a ser optimista a 14 días (sesgo +2,16 m, error medio 6,90 m). Los candidatos que recortan las subidas desde el día 2 o 3 (como paute_descuento_largo o paute_subida_mitad_coca_tope) empeoran los plazos de 3 a 5 días al quitar agua donde ya falta. Empezar el recorte en el día 6 separa ambos regímenes.",
+    "codigo": "def c_paute_subida_50_desde_dia6(P, ctx, mod):\n    s = ctx.get(\"serieMazar\")\n    if not s or len(s) <= 6:\n        return None\n    nueva = list(s)\n    cambio = False\n    for i in range(6, len(nueva)):\n        v = float(nueva[i])\n        if v > 1.0:\n            nueva[i] = round(1.0 + 0.5 * (v - 1.0), 4)\n            cambio = True\n    if not cambio:\n        return None\n    ctx[\"serieMazar\"] = nueva\n    return P, ctx, {\"serieMazar\": nueva}"
+   },
+   "prueba": {
+    "ok": true,
+    "nota": "devuelve None con los datos de hoy (no aplica hoy)"
+   },
+   "estado": "lista para revisión de Claude"
+  }
+ ],
+ "estado": "3 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-11-corrige_reciente_24h_suave"
+}
