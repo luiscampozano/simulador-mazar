@@ -37,7 +37,7 @@ jobs:
       - name: Día
         env: { ENTRADA: "${{ github.event.inputs.dia }}" }
         run: |
-          D="${ENTRADA:-$(TZ=America/Guayaquil date -d yesterday +%F)}"
+          D="${ENTRADA:-$(TZ=America/Guayaquil date -d "-1 day -400 minutes" +%F)}"   # 11 dic: si GitHub atrasa la corrida pasada la medianoche, toma el último día ya publicado
           [[ "$D" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "día inválido: $D"; exit 1; }
           echo "DIA=$D" >> "$GITHUB_ENV"
           [ -n "$ENTRADA" ] && exit 0      # día pedido a mano: siempre se rehacen los 3
