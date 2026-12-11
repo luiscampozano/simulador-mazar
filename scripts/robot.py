@@ -1909,6 +1909,11 @@ def bloque_modelo(datos, hoy, ahora, fis, notas, fuentes):
     rg = rango_py(diarios, mod.get("rango_cuantiles"), datos["cota"])
     d0 = diarios[0]
     ritmo = (d0["qturb"] - d0["qin"]) * 0.0864 / (par["curva_mazar"]["a"] + par["curva_mazar"]["b"] * (datos["cota"] - 2115))
+    # 11 dic (auditoría): el cálculo de arriba usa el caudal de este instante (p. ej. Mazar parado a esa hora) y decía
+    # "hoy sube 150 cm" con la trayectoria subiendo 1,03 m en 24 h. Se usa el cambio de la propia trayectoria en las
+    # próximas 24 h, el mismo que dibuja la curva.
+    if len(diarios) > 1 and diarios[1].get("t") == 1:
+        ritmo = -(diarios[1]["cota"] - diarios[0]["cota"])
     # Días hasta la zona de racionamiento (2.120 m)
     tz = 0.0 if datos["cota"] <= 2120 else None
     for k in range(1, len(diarios)):
