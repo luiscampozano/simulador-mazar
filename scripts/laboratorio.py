@@ -7166,3 +7166,40 @@ _cand_3nov("ajuste_paute_cuenca_mojada", c_ajuste_paute_cuenca_mojada, "Respuest
            "68,5 m³/s, CONGELADOS 2026-12-10). Ojo del auditor: con los datos al 10 dic la cuenca mojada tiene 2 días y su cociente "
            "sale negativo (recesiones): hoy no corre; seca 0,59 (26 días), media 1,44 (10 días) sin pesos; revisor: con 3 días mojados el factor saldría ~0,77, al revés de la hipótesis (medición válida). Espera +2 % a 3 día(s) (prudente).",
            origen=_OR_C10D + " (investigador)")
+
+
+# ───────────── Auditor 11 dic: segundo auditor Gemini (lote del 11 dic; revisor Claude independiente: APROBADOS CON CAMBIOS) ─────────────
+_OR_G11D = "Gemini 2026-12-11"
+
+
+def c_paute_subida_50_desde_dia6(P, ctx, mod):
+    """Gemini 11 dic: subidas prometidas (> 1) del Paute a la mitad solo desde el día 6; días 0–5 = titular."""
+    s = ctx.get("serieMazar")
+    if not s or len(s) <= 6:
+        return None
+    nueva = list(s)
+    cambio = False
+    for i in range(6, len(nueva)):
+        v = float(nueva[i])
+        if v > 1.0:
+            nueva[i] = round(1.0 + 0.5 * (v - 1.0), 4)
+            cambio = True
+    if not cambio:
+        return None
+    ctx["serieMazar"] = nueva
+    return P, ctx, {"serieMazar": nueva}
+
+
+CANDIDATOS["coca_desvio_mitad"] = {"f": _coca_desvio_mitad, "promocion": "luis", "origen": _OR_G11D,
+    "nombre": "Variación del río Coca a la mitad",
+    "hipotesis": "Gemini 11 dic: la pieza sola de mem_25_coca_mitad (serie del río Coca 1 + 0,5·(x − 1) en todos los días, también 0 y 1), "
+                 "para separar su efecto del de la memoria. Marcador del 11 dic: sesgo del titular −1,48 m a 3 días, −1,93 m a 7 y +1,71 m "
+                 "a 14. Con el Coca en bajada sube la cota a 7–14 días: ataca el pesimismo a 3–7 días y puede empeorar 14 días (revisor). "
+                 "Espera +0 % a 1 día, +2 % a 7 días; puede empeorar a 14 días."}
+CANDIDATOS["paute_subida_50_desde_dia6"] = {"f": c_paute_subida_50_desde_dia6, "promocion": "luis", "origen": _OR_G11D,
+    "nombre": "Subidas del Paute a la mitad desde el día 6",
+    "hipotesis": "Gemini 11 dic: dejar los días 0–5 igual al titular y recortar a la mitad las subidas prometidas (> 1) del Paute desde el "
+                 "día 6 frena el optimismo a 14 días (sesgo +1,71 m en el marcador del 11 dic) sin quitar agua a 3–5 días (−1,48 y −3,89 m). "
+                 "Complemento de paute_observado_hasta_dia5 y variante de paute_subida_mitad_coca_tope (que recorta desde el día 2 y "
+                 "también el Coca). Días 0–5 = titular: a 1 día da 0 %, no puede pasar a titular (solo medición); solo corre cuando hay "
+                 "subidas desde el día 6. Espera +2 % a 14 días."}
