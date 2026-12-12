@@ -713,6 +713,68 @@ def factor_memoria_titular(aplicados):
     return f
 
 
+def c_sin_mem_paute_obs_5d(P, ctx, mod):
+    ctx["memoria"] = None
+    bruta = mod.get("serieMazarBruta")
+    info = mod.get("ajuste_paute") or {}
+    f = info.get("observado")
+    actual = ctx.get("serieMazar") or bruta
+    cambios = {"memoria": None}
+    if bruta and actual and isinstance(f, (int, float)):
+        f_val = max(0.0, min(1.5, float(f)))
+        serie = []
+        for i, (a, b) in enumerate(zip(actual, bruta)):
+            if 1 <= i <= 5 and b > 1:
+                serie.append(round(1.0 + (b - 1.0) * f_val, 4))
+            else:
+                serie.append(a)
+        ctx["serieMazar"] = serie
+        cambios["serieMazar"] = serie
+    return P, ctx, cambios
+
+
+CANDIDATOS["sin_mem_paute_obs_5d"] = {"f": c_sin_mem_paute_obs_5d, "promocion": "luis", "origen": "Gemini 2026-12-12", "nombre": "Sin memoria + Paute observado hasta día 5", "hipotesis": "Quitar la memoria de 48 h (que con el titular actual equivale a pasar a demanda_real, +15,9 % a 1 día) y aplicar el ajuste observado del Paute (topado en 1,5) en los días 1–5 corrige el pesimismo de 3–5 días (−1,17 y −3,71 m) sin inflar el optimismo a 14 días (+1,15 m)."}
+
+
+def c_sin_mem_coca_desvio_mitad(P, ctx, mod):
+    s = ctx.get("serieCoca")
+    if not s:
+        return None
+    nueva = [round(1.0 + 0.5 * (float(x) - 1.0), 4) for x in s]
+    ctx["memoria"] = None
+    ctx["serieCoca"] = nueva
+    return P, ctx, {"memoria": None, "serieCoca": nueva}
+
+
+CANDIDATOS["sin_mem_coca_desvio_mitad"] = {"f": c_sin_mem_coca_desvio_mitad, "promocion": "luis", "origen": "Gemini 2026-12-12", "nombre": "Sin memoria + desvío del Coca a la mitad", "hipotesis": "Combinar la eliminación de la memoria (ganancia de demanda_real a 1 día: +15,9 %) con la reducción a la mitad de las variaciones relativas del río Coca amortigua la caída de Coca Codo en los días 2–7 y reduce el pesimismo de mediano plazo (sesgo −2,42 m a 7 días)."}
+
+
+def c_mem_25_paute_obs_5d_subida50_d6(P, ctx, mod):
+    mem = ctx.get("memoria")
+    bruta = mod.get("serieMazarBruta")
+    actual = ctx.get("serieMazar")
+    if not mem or not bruta or not actual:
+        return None
+    nueva_mem = [round(float(x) * 0.5, 2) for x in mem]
+    info = mod.get("ajuste_paute") or {}
+    f = info.get("observado")
+    f_val = max(0.0, min(1.5, float(f))) if isinstance(f, (int, float)) else None
+    serie = []
+    for i, (a, b) in enumerate(zip(actual, bruta)):
+        if 1 <= i <= 5 and b > 1 and f_val is not None:
+            serie.append(round(1.0 + (b - 1.0) * f_val, 4))
+        elif i >= 6 and a > 1.0:
+            serie.append(round(1.0 + 0.5 * (a - 1.0), 4))
+        else:
+            serie.append(a)
+    ctx["memoria"] = nueva_mem
+    ctx["serieMazar"] = serie
+    return P, ctx, {"memoria": nueva_mem, "serieMazar": serie}
+
+
+CANDIDATOS["mem_25_paute_obs_5d_subida50_d6"] = {"f": c_mem_25_paute_obs_5d_subida50_d6, "promocion": "luis", "origen": "Gemini 2026-12-12", "nombre": "Memoria 25 % + Paute observado (1–5 d) y mitad desde día 6", "hipotesis": "Reducir la memoria a la mitad (25 % de la cruda), usar el factor observado del Paute en los días 1–5 y recortar a la mitad las subidas prometidas desde el día 6 baja el rezago a 1 día y corrige en direcciones opuestas el pesimismo de 3–5 días (−3,71 m) y el optimismo de 14 días (+1,15 m)."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})

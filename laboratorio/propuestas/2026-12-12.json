@@ -1,0 +1,99 @@
+{
+ "fecha": "2026-12-12",
+ "modelo": "gemini-4-argon",
+ "gasto_mes_usd": 1.261,
+ "lote": {
+  "nombre": "batches/803kyqb8km6hoo4rr78i0w1h90upto8kag6i",
+  "enviado": "2026-12-12T02:45-05:00",
+  "recogido": "2026-12-12T03:52-05:00",
+  "estado_lote": "BATCH_STATE_SUCCEEDED"
+ },
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "sin_mem_paute_obs_5d",
+    "nombre": "Sin memoria + Paute observado hasta día 5",
+    "hipotesis": "Quitar la memoria de 48 h (que con el titular actual equivale a pasar a demanda_real, +15,9 % a 1 día) y aplicar el ajuste observado del Paute (topado en 1,5) en los días 1–5 corrige el pesimismo de 3–5 días (−1,17 y −3,71 m) sin inflar el optimismo a 14 días (+1,15 m).",
+    "promocion": "luis",
+    "por_que": "El titular actual lleva demanda_real_mem, por lo que quitar la memoria (ctx['memoria'] = None) reproduce exactamente la ganancia de demanda_real (+15,9 % a 1 día, 0,508 vs 0,604 m, y +21,4 % a 7 días en el marcador). A 3 y 5 días, tanto el titular como demanda_real siguen siendo muy pesimistas (sesgo −2,38 m a 5 días en demanda_real); usar el factor observado del Paute solo hasta el día 5 inyecta el agua real en las subidas de corto plazo sin agravar el sesgo a 14 días.",
+    "codigo": "def c_sin_mem_paute_obs_5d(P, ctx, mod):\n    ctx[\"memoria\"] = None\n    bruta = mod.get(\"serieMazarBruta\")\n    info = mod.get(\"ajuste_paute\") or {}\n    f = info.get(\"observado\")\n    actual = ctx.get(\"serieMazar\") or bruta\n    cambios = {\"memoria\": None}\n    if bruta and actual and isinstance(f, (int, float)):\n        f_val = max(0.0, min(1.5, float(f)))\n        serie = []\n        for i, (a, b) in enumerate(zip(actual, bruta)):\n            if 1 <= i <= 5 and b > 1:\n                serie.append(round(1.0 + (b - 1.0) * f_val, 4))\n            else:\n                serie.append(a)\n        ctx[\"serieMazar\"] = serie\n        cambios[\"serieMazar\"] = serie\n    return P, ctx, cambios"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2129.45,
+     2128.69,
+     2126.73
+    ],
+    "candidato_1_7_14": [
+     2129.69,
+     2129.23,
+     2127.7
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieMazar"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "sin_mem_coca_desvio_mitad",
+    "nombre": "Sin memoria + desvío del Coca a la mitad",
+    "hipotesis": "Combinar la eliminación de la memoria (ganancia de demanda_real a 1 día: +15,9 %) con la reducción a la mitad de las variaciones relativas del río Coca amortigua la caída de Coca Codo en los días 2–7 y reduce el pesimismo de mediano plazo (sesgo −2,42 m a 7 días).",
+    "promocion": "luis",
+    "por_que": "Al quitar la memoria sobre el titular actual obtenemos el desempeño de demanda_real (0,508 m a 1 día vs 0,604 m del titular), pero a 5 y 7 días persiste un fuerte sesgo negativo (−2,38 m y −2,42 m) porque la serie del río Coca proyecta bajadas que descargan más generación sobre Paute. Acercar la serie del río Coca un 50 % hacia 1,0 sostiene la generación prevista de Coca Codo y frena el vaciado pesimista de Mazar a 3–7 días.",
+    "codigo": "def c_sin_mem_coca_desvio_mitad(P, ctx, mod):\n    s = ctx.get(\"serieCoca\")\n    if not s:\n        return None\n    nueva = [round(1.0 + 0.5 * (float(x) - 1.0), 4) for x in s]\n    ctx[\"memoria\"] = None\n    ctx[\"serieCoca\"] = nueva\n    return P, ctx, {\"memoria\": None, \"serieCoca\": nueva}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2129.45,
+     2128.69,
+     2126.73
+    ],
+    "candidato_1_7_14": [
+     2129.7,
+     2130.31,
+     2130.59
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieCoca"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "mem_25_paute_obs_5d_subida50_d6",
+    "nombre": "Memoria 25 % + Paute observado (1–5 d) y mitad desde día 6",
+    "hipotesis": "Reducir la memoria a la mitad (25 % de la cruda), usar el factor observado del Paute en los días 1–5 y recortar a la mitad las subidas prometidas desde el día 6 baja el rezago a 1 día y corrige en direcciones opuestas el pesimismo de 3–5 días (−3,71 m) y el optimismo de 14 días (+1,15 m).",
+    "promocion": "luis",
+    "por_que": "El marcador muestra dos regímenes de sesgo opuestos en el titular: fuerte subestimación de la cota hasta el día 5 (sesgo −1,17 m a 3 d y −3,71 m a 5 d) y sobreestimación a 14 días (+1,15 m). Este candidato ataca los tres plazos con mecanismos acoplados: menos memoria para acercarse al +15,9 % de demanda_real a 1 día, el factor observado del Paute (hoy > 1,13) en los días 1–5 para levantar la cota a mediano plazo, y un freno del 50 % a las lluvias lejanas (días 6+) para evitar que la mejora de corto plazo infle el optimismo a 14 días.",
+    "codigo": "def c_mem_25_paute_obs_5d_subida50_d6(P, ctx, mod):\n    mem = ctx.get(\"memoria\")\n    bruta = mod.get(\"serieMazarBruta\")\n    actual = ctx.get(\"serieMazar\")\n    if not mem or not bruta or not actual:\n        return None\n    nueva_mem = [round(float(x) * 0.5, 2) for x in mem]\n    info = mod.get(\"ajuste_paute\") or {}\n    f = info.get(\"observado\")\n    f_val = max(0.0, min(1.5, float(f))) if isinstance(f, (int, float)) else None\n    serie = []\n    for i, (a, b) in enumerate(zip(actual, bruta)):\n        if 1 <= i <= 5 and b > 1 and f_val is not None:\n            serie.append(round(1.0 + (b - 1.0) * f_val, 4))\n        elif i >= 6 and a > 1.0:\n            serie.append(round(1.0 + 0.5 * (a - 1.0), 4))\n        else:\n            serie.append(a)\n    ctx[\"memoria\"] = nueva_mem\n    ctx[\"serieMazar\"] = serie\n    return P, ctx, {\"memoria\": nueva_mem, \"serieMazar\": serie}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2129.45,
+     2128.69,
+     2126.73
+    ],
+    "candidato_1_7_14": [
+     2129.57,
+     2128.96,
+     2127.22
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieMazar"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  }
+ ],
+ "estado": "3 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-12-sin_mem_paute_obs_5d"
+}
