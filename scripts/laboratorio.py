@@ -7203,3 +7203,128 @@ CANDIDATOS["paute_subida_50_desde_dia6"] = {"f": c_paute_subida_50_desde_dia6, "
                  "Complemento de paute_observado_hasta_dia5 y variante de paute_subida_mitad_coca_tope (que recorta desde el día 2 y "
                  "también el Coca). Días 0–5 = titular: a 1 día da 0 %, no puede pasar a titular (solo medición); solo corre cuando hay "
                  "subidas desde el día 6. Espera +2 % a 14 días."}
+
+
+# ───────────── Auditor 12 dic: segundo auditor Gemini (lote del 12 dic; revisor Claude independiente: APROBADOS CON CAMBIOS) ─────────────
+_OR_G12D, _OR_C12D = "Gemini 2026-12-12", "cerebro 2026-12-12"
+
+
+def c_sin_mem_paute_obs_5d(P, ctx, mod):
+    """Gemini 12 dic, armado con piezas (revisor): sin_memoria + paute_observado_hasta_dia5. Solo corre cuando la pieza del Paute
+    cambia algo (hay subidas prometidas en los días 1–5 y factor observado)."""
+    return _combinar(P, ctx, mod, c_sin_memoria, c_paute_observado_hasta_dia5)
+
+
+def c_mem_25_paute_obs_5d_subida50_d6(P, ctx, mod):
+    """Gemini 12 dic (revisor): memoria_mitad + Paute observado en días 1–5 + subidas a la mitad desde el día 6. Exige factor
+    observado y que al menos una de las dos piezas del Paute cambie la serie; si no, no corre (sería un clon de memoria_mitad)."""
+    if not isinstance((mod.get("ajuste_paute") or {}).get("observado"), (int, float)):
+        return None
+    r = c_memoria_mitad(P, ctx, mod)
+    if not r:
+        return None
+    P, ctx, cambios = r
+    actua = False
+    for f in (c_paute_observado_hasta_dia5, c_paute_subida_50_desde_dia6):
+        r = f(P, ctx, mod)
+        if r:
+            P, ctx, c = r
+            cambios.update(c); actua = True
+    return (P, ctx, cambios) if actua else None
+
+
+CANDIDATOS["sin_mem_paute_obs_5d"] = {"f": c_sin_mem_paute_obs_5d, "promocion": "luis", "origen": _OR_G12D,
+    "nombre": "Sin memoria + Paute observado hasta el día 5",
+    "hipotesis": "Gemini 12 dic, armado con piezas por el revisor (sin_memoria + paute_observado_hasta_dia5): variante 'solo días 1–5' "
+                 "de sin_mem_paute_obs. Corregido: quitar la memoria NO equivale hoy a demanda_real (+15,9 %, ganado del 4 al 7 dic con el "
+                 "titular viejo); pareado desde el 8 dic sin_memoria da ≈ +1,5 % a 1 día. Solo corre cuando hay subidas prometidas del "
+                 "Paute en los días 1–5. Espera +1 % a 1 día; se mide a 3 y 5 días (sesgo del titular −0,93 y −3,46 m)."}
+CANDIDATOS["mem_25_paute_obs_5d_subida50_d6"] = {"f": c_mem_25_paute_obs_5d_subida50_d6, "promocion": "luis", "origen": _OR_G12D,
+    "nombre": "Memoria al 25 % + Paute observado (días 1–5) y subidas a la mitad desde el día 6",
+    "hipotesis": "Gemini 12 dic (revisor: memoria_mitad + paute_observado_hasta_dia5 + paute_subida_50_desde_dia6; la memoria queda al "
+                 "25 % de la cruda solo mientras demanda_real_mem siga en el titular). Ataca a la vez el pesimismo de 3–5 días y el "
+                 "optimismo de 14 (sesgo del titular −3,46 m a 5 días y +0,59 a 14). Solo corre si una de las piezas del Paute actúa. "
+                 "Espera +1 % a 1 día y +2 % a 5 días."}
+
+
+# ───────────── Cerebro de Mazar 12 dic (retador, aprobación permanente de Luis, 7 nov) ─────────────
+_JUB_TOPE_MW = 265.0   # CONGELADO 2026-12-12 (retador): Minas San Francisco "en su tope" (potencia instalada 275 MW)
+
+
+def c_jubones_en_tope(P, ctx, mod):
+    """Idea 'jubones_en_tope' (retador Fable, 12 dic): si Minas San Francisco midió ≥ 265 MW de media en cada uno de los 3 últimos
+    días cerrados (Cenace, ≥ 20 h), su parte de 'otras' no baja en los días 1–7: se repone en ctx.otrasRios lo que el titular le
+    quita por el pronóstico del río Jubones (misma fórmula que robot.otras_rios, con su aprendizaje). Días 0 y ≥ 8 = titular."""
+    ts = mod.get("_ts")
+    otr = ctx.get("otrasRios") or {}
+    other = float(P.get("other") or 0)
+    frac = float(otr.get("frac") or 0); se = list(otr.get("serie") or [])
+    info = (mod.get("otras_rios_info") or {}).get("jubones") or {}
+    if not ts or other <= 0 or frac <= 0 or len(se) < 8 or not isinstance(info.get("aprendizaje"), (int, float)):
+        return None
+    hoy = _ts_dt(ts).date().isoformat()
+    pl = (_leer_json_lab("serie_cenace.json") or {}).get("plantas") or {}
+    cerr = [(d, p) for d, p in sorted(pl.items()) if d < hoy and float(p.get("horas") or 0) >= 20][-3:]
+    if len(cerr) < 3:
+        return None
+    mws = [float(p.get("Minas San Francisco") or 0) / float(p["horas"]) for _, p in cerr]
+    base = next((p for d, p in sorted(pl.items(), reverse=True) if d <= hoy and float(p.get("horas") or 0) >= 20), None)   # la del titular
+    mw0 = float(base.get("Minas San Francisco") or 0) / float(base["horas"]) if base else 0.0
+    det = {"mw_3dias": [round(x, 1) for x in mws], "mw_base": round(mw0, 1)}
+    if min(mws) < _JUB_TOPE_MW:
+        return P, ctx, dict(det, otrasRios=otr, aplicado=False)
+    preds = (_leer_json_lab(os.path.join("registro", "rios_predicciones.json")) or {}).get("jubones") or []
+    p_hoy = next((p for p in reversed(preds) if str(p.get("ts", ""))[:10] == hoy), None)   # la que usó el titular en esta corrida
+    if not p_hoy or len(p_hoy.get("rel") or []) < 8:
+        return None
+    c = float(info["aprendizaje"]); k_tot = other * frac
+    quitado = []
+    for j in range(1, 8):
+        r = 1 + (float(p_hoy["rel"][j]) - 1) * c          # w = 1 hasta el día 10, como en robot.otras_rios
+        d = mw0 - min(275.0, mw0 * r)
+        d = max(0.0, d)                                    # solo se repone lo que baja; las subidas quedan como el titular
+        se[j] = round(se[j] + d / k_tot, 4)
+        quitado.append(round(d, 1))
+    ctx["otrasRios"] = {"frac": frac, "serie": se}
+    return P, ctx, dict(det, otrasRios=ctx["otrasRios"], repuesto_mw_dias_1_7=quitado, aplicado=True)
+
+
+_cand_3nov("jubones_en_tope", c_jubones_en_tope, "Minas San Francisco en su tope: no baja en los días 1–7",
+           "Retador de Mazar 12 dic (Fable): Minas San Francisco lleva días en 266–272 MW (tope 275) con lluvias fuertes en El Oro y el "
+           "titular le quita 62–201 MW en los días 1–7 (≈ 200 MW los días 4–5, 96 el día 7; revisor) por el pronóstico del Jubones. Si midió ≥ 265 MW (CONGELADO 2026-12-12) en los 3 "
+           "días cerrados, su parte de 'otras' no baja en los días 1–7. Distinto de otros_rios_planos: solo actúa con la central "
+           "saturada. Retador: el pesimismo del titular a 7–14 días nace sobre todo de bajar las 'otras'. Hoy: +0,30 m a 3 días, +1,14 a 7 y "
+           "+1,28 a 14 frente al titular; riesgo de más optimismo a 14 días (sesgo +0,59 m) y escalón en 'otras' entre los días 7 y 8 "
+           "(revisor). Espera +2 % a 7 días.",
+           origen=_OR_C12D + " (retador)")
+
+
+# Registro desglose_vs_real: columnas en metros (líder y retador de Mazar 12 dic; en vez de un registro nuevo cierre_desglose_simple)
+_M3S_POR_M_DIA, _MWH_POR_M3S = 61.0, 28.4   # curva del modelo (parametros_modelo.json): 60,6–61,5 m³/s por m/día a 2.127,6–2.128,2 m (revisor 12 dic)
+
+
+def _columnas_desglose_m(reg):
+    for v in (reg.get("casos") or {}).values():
+        mo, re_ = v.get("modelo") or {}, v.get("real") or {}
+        try:
+            v["error_entrada_m"] = round((float(mo["q_entrada"]) - float(re_["q_entrada"])) / _M3S_POR_M_DIA, 3)
+        except Exception:
+            v["error_entrada_m"] = None
+        try:
+            v["error_mazar_m"] = round((float(re_["mazar_mwh"]) - float(mo["mazar_mwh"])) / _MWH_POR_M3S / _M3S_POR_M_DIA, 3)
+        except Exception:
+            v["error_mazar_m"] = None
+    reg["nota_columnas_m"] = ("Cerebro de Mazar 12 dic: error_entrada_m = (q cargado − q real)/61 y error_mazar_m = (MWh real − MWh "
+                              "cargado)/28,4/61, en m de cota por día (+ = el modelo deja la cota más alta). 61 m³/s por m/día sale de "
+                              "la curva del modelo cerca de 2.128 m (aproximado a otras cotas). q cargado = qin de simular_py, sin la "
+                              "memoria ni el autoajuste: esa parte del error no está en error_entrada_m. Ejemplo (revisor): corrida "
+                              "del 10 dic a 1 día, entrada −0,22 m y Mazar +0,72 m.")
+    return reg
+
+
+_registrar_desglose_real_base = _registrar_desglose_real
+
+
+def _registrar_desglose_real(ts, log=print):
+    _registrar_desglose_real_base(ts, log)
+    _escribir(F_DESGLOSE_REAL, _columnas_desglose_m(_leer(F_DESGLOSE_REAL, {"casos": {}})))
