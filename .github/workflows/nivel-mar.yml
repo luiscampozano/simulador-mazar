@@ -1,0 +1,26 @@
+# Altura del mar por satélite (Copernicus C3S) en La Libertad y Galápagos. Corre con cada push a esta rama
+# (el rango a bajar está en nivel_mar/pedido.txt) y cada 6 h para retomar lo que falte. Repo público: sin costo de minutos.
+name: Nivel del mar (satélite)
+on:
+  push:
+    branches: [nivel-mar-sat]
+    paths: ["nivel_mar/pedido.txt", "nivel_mar_sat.py", ".github/workflows/nivel-mar.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: nivel-mar, cancel-in-progress: false }
+jobs:
+  bajar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: nivel-mar-sat }
+      - run: python3 -m pip install --quiet ecmwf-datastores-client xarray netCDF4 numpy
+      - env: { CDS_API_KEY: "${{ secrets.CDS_API_KEY }}", MINUTOS: "320" }
+        run: python3 nivel_mar_sat.py $(cat nivel_mar/pedido.txt) 2>&1 | tee nivel_mar/ultima_corrida.log; true
+      - if: always()
+        run: |
+          git config user.name "datalab-robot" && git config user.email "datalab-robot@users.noreply.github.com"
+          git add nivel_mar && git commit -q -m "Nivel del mar: avance [skip ci]" || exit 0
+          for i in 1 2 3 4 5; do git push -q origin HEAD:nivel-mar-sat && exit 0; git pull -q --rebase origin nivel-mar-sat; done
