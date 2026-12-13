@@ -813,6 +813,8 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     mod["_tit_paute0"] = round(d_tit[0]["paute"], 1)   # Paute del titular en el día 0 (paute_guardian_dia0; revisor: sin mezclar el día 1)
     try: _registrar_desglose(ts, P, ctx, par, d_tit)   # cerebro 13 nov: qué supone el titular día por día (solo registro)
     except Exception as e: log(f"Laboratorio: desglose_7d no se guardó: {e}")
+    try: _registrar_entradas(ts, P, ctx, d_tit, mod)   # retador de Mazar 13 dic: entradas de cada corrida (solo registro)
+    except Exception as e: log(f"Laboratorio: entradas_por_corrida no se guardó: {e}")
     try: _registrar_domingos(ts)   # cerebro 16 nov: domingos y feriados de Mazar (solo registro)
     except Exception as e: log(f"Laboratorio: domingo_mazar no se guardó: {e}")
     mod["_par"] = par; mod["_fisica"] = datos.get("fisica") or {}   # reparto_reciente: parámetros y balance real de Celec   # cota a 1 día del titular de ESTA corrida (la usan entrada_por_pendiente*)
@@ -3586,6 +3588,36 @@ def _desglose_otras_cortes(P, ctx, k, qc):
         cut = P.get("cut") if (not cd or cd[dia]) else 0
     out["cortes_mw"] = round(float(cut or 0), 1)
     return out
+
+
+F_ENTRADAS = os.path.join(DIR, "entradas_por_corrida.json")
+
+
+def _registrar_entradas(ts, P, ctx, d_tit, mod):
+    """Registro 'entradas_por_corrida' (retador de Mazar 13 dic, Fable; auditor 13 dic). En CADA corrida (no solo la de 05 h como
+    desglose_7d) guarda las entradas con que arrancó el titular y su trayectoria a 1/3/7/14 días, para poder atribuir los saltos
+    del número grande (p. ej. −0,9 a −1,4 m a 14 días el 12 dic 15:00 y el 13 dic 00:00) a una entrada concreta: caudal de
+    partida (qin del día 0, sin memoria), demanda base, Coca (caudal y MW aproximados del día 0), 'otras', térmica, importación,
+    cortes, factores del Paute y del Coca de los días 0–7 (la lluvia prevista ya convertida) y la memoria. Solo lo que se sabía
+    en la corrida: sin datos del futuro. No cambia nada. Guarda 14 días."""
+    reg = _leer(F_ENTRADAS, {}) or {}
+    if ts in reg:
+        return
+    def _n(x, r=2):
+        try: return round(float(x), r)
+        except Exception: return None
+    qc0 = float(P["qCoca"]) * float((ctx.get("serieCoca") or [1.0])[0]) if P.get("qCoca") is not None else None
+    fac0 = float((ctx.get("ccsFactor") or [1.0])[0])
+    reg[ts] = {"q_entrada0_m3s": _n(d_tit[0]["qin"], 1), "demanda_mw": _n(P.get("demanda"), 1), "q_coca0_m3s": _n(qc0, 1) if qc0 is not None else None,
+               "coca0_mw_aprox": _n(min(5 * qc0, 1200) * (0.5 if qc0 > 450 else 1) * fac0, 1) if qc0 is not None else None, "otras_mw": _n(P.get("other"), 1),
+               "termica_mw": _n(P.get("therm"), 1), "importacion_mw": _n(P.get("imp"), 1), "cortes_mw": _n(P.get("cut"), 1),
+               "serie_paute_0_7": [_n(x, 3) for x in (ctx.get("serieMazar") or [])[:8]],
+               "serie_coca_0_7": [_n(x, 3) for x in (ctx.get("serieCoca") or [])[:8]],
+               "memoria_0_3": [_n(x, 3) for x in (ctx.get("memoria") or [])[:4]] if ctx.get("memoria") else None,
+               "cota0": _n(ctx.get("cota"), 2),
+               "titular_cota": {str(k): _n(d_tit[k]["cota"], 2) for k in (1, 3, 7, 14) if k < len(d_tit)}}
+    lim = (_ts_dt(ts) - timedelta(days=14)).isoformat(timespec="minutes")
+    _escribir(F_ENTRADAS, {k: v for k, v in sorted(reg.items()) if k >= lim}, compacto=True)
 
 
 def _registrar_desglose(ts, P, ctx, par, d_tit):
@@ -7328,3 +7360,40 @@ _registrar_desglose_real_base = _registrar_desglose_real
 def _registrar_desglose_real(ts, log=print):
     _registrar_desglose_real_base(ts, log)
     _escribir(F_DESGLOSE_REAL, _columnas_desglose_m(_leer(F_DESGLOSE_REAL, {"casos": {}})))
+
+
+# ---------------------------------------------------------------- Gemini 13 dic (segundo auditor; revisor Claude independiente: aprobados con cambios)
+_OR_G13D = "Gemini 2026-12-13"
+
+
+def _coca_desvio_25(P, ctx, mod):
+    """Gemini 13 dic (pieza): la serie del río Coca conserva el 75 % de su desvío respecto de 1 (un cuarto del camino hacia 1):
+    1 + 0,75·(x − 1) en todos los días (variante más suave de _coca_desvio_mitad)."""
+    sc = ctx.get("serieCoca")
+    if not sc:
+        return None
+    nc = [round(1.0 + 0.75 * (float(x) - 1.0), 4) for x in sc]
+    ctx["serieCoca"] = nc
+    return P, ctx, {"serieCoca": nc}
+
+
+def c_mem_25_coca_desvio_25(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_memoria_mitad, _coca_desvio_25)
+
+
+def c_sin_mem_coca_desvio_25(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_sin_memoria, _coca_desvio_25)
+
+
+CANDIDATOS["mem_25_coca_desvio_25"] = {"f": c_mem_25_coca_desvio_25, "promocion": "luis", "origen": _OR_G13D,
+    "nombre": "Memoria al 25 % + desvío del Coca al 75 %",
+    "hipotesis": "Gemini 13 dic, armado con piezas por el revisor (memoria_mitad + serie del Coca 1 + 0,75·(x − 1)); variante de fuerza "
+                 "de mem_25_coca_mitad. La memoria queda al 25 % de la cruda solo mientras demanda_real_mem siga en el titular. Sesgo del "
+                 "titular (marcador del 13 dic 14:00): +0,21 m a 1 día, −0,43 a 3, −2,56 a 5, −3,20 a 7 y −0,89 a 14 (pesimista a 14, "
+                 "no equilibrado). Hoy frente al titular: +0,04 m a 1 día, +0,69 a 7 y +1,79 a 14. Espera ≈ −3 % a 1 día (no puede pasar "
+                 "a titular; mem_25_coca_mitad va −10,4 %); se mide a 5–14 días."}
+CANDIDATOS["sin_mem_coca_desvio_25"] = {"f": c_sin_mem_coca_desvio_25, "promocion": "luis", "origen": _OR_G13D,
+    "nombre": "Sin memoria + desvío del Coca al 75 %",
+    "hipotesis": "Gemini 13 dic, armado con piezas por el revisor (sin_memoria + serie del Coca 1 + 0,75·(x − 1)). Corregida: sin_memoria "
+                 "NO gana a 1 día (−1,1 %, 165 casos; +8,2 % a 7 y +1,4 % a 14; sesgo +0,32 m a 1 día y −1,44 a 14), y subir la cota a "
+                 "1 día lo empeora. Hoy frente al titular: +0,07 m a 1 día, +0,88 a 7 y +2,49 a 14. Espera −2 % a 1 día; se mide a 7–14 días."}
