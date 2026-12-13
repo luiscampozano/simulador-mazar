@@ -1,0 +1,86 @@
+{
+ "fecha": "2026-12-13",
+ "modelo": "gemini-4-argon",
+ "gasto_mes_usd": 1.37,
+ "lote": {
+  "nombre": "batches/95uxlaw2rqe8r618xqwiwqwt6jrv9k5251qy",
+  "enviado": "2026-12-13T00:59-05:00",
+  "recogido": "2026-12-13T01:57-05:00",
+  "estado_lote": "BATCH_STATE_SUCCEEDED"
+ },
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "mem_25_coca_desvio_25",
+    "nombre": "Memoria al 25 % + desvío del Coca al 75 %",
+    "hipotesis": "Reducir la memoria a la mitad y amortiguar un 25 % la variación prevista del río Coca (1 + 0,75·(x − 1)) reduce el pesimismo del titular a 3–7 días sin disparar el optimismo a 14 días tanto como la amortiguación al 50 %.",
+    "promocion": "luis",
+    "por_que": "El marcador muestra que el titular tiene un fuerte sesgo pesimista a 5 y 7 días (−3,19 m y −2,93 m), mientras que a 14 días el sesgo está equilibrado (+0,05 m). El candidato mem_25_coca_mitad (amortiguación del 50 %) sube la cota +1,65 m a 14 días y arriesga pasarse de optimista; usar una fuerza intermedia del 25 % en el desvío del Coca junto con la reducción de memoria (que baja el error a 1 día hacia la meta de 5 cm) equilibra los plazos medios y largos.",
+    "codigo": "def c_mem_25_coca_desvio_25(P, ctx, mod):\n    mem = ctx.get(\"memoria\")\n    sc = ctx.get(\"serieCoca\")\n    if not mem or not sc:\n        return None\n    nueva_mem = [round(float(x) * 0.5, 2) for x in mem]\n    nueva_coca = [round(1.0 + 0.75 * (float(x) - 1.0), 4) for x in sc]\n    ctx[\"memoria\"] = nueva_mem\n    ctx[\"serieCoca\"] = nueva_coca\n    return P, ctx, {\"memoria\": nueva_mem, \"serieCoca\": nueva_coca}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2129.1,
+     2126.65,
+     2123.03
+    ],
+    "candidato_1_7_14": [
+     2129.09,
+     2127.04,
+     2123.85
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieCoca"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "sin_mem_coca_desvio_25",
+    "nombre": "Sin memoria + desvío del Coca al 75 %",
+    "hipotesis": "Eliminar la memoria de 48 h y amortiguar un 25 % las variaciones del río Coca (1 + 0,75·(x − 1)) conserva la ganancia a 1 día de sin_memoria y corrige parte del pesimismo a 5 y 7 días sin excederse a 14 días.",
+    "promocion": "luis",
+    "por_que": "En el marcador de 8 días, sin_memoria baja el error medio a 1 día de 0,573 m a 0,548 m (mediana 51,5 cm vs 53,8 cm) y a 7 días de 4,441 m a 4,067 m, pero mantiene un sesgo pesimista de −2,99 m a 7 días. Al suavizar un 25 % la caída pronosticada del río Coca (la mitad de fuerza que en sin_mem_coca_desvio_mitad, que subía demasiado la cota a 14 días), se recorta ese pesimismo de mediano plazo respetando la estabilidad a 14 días (sesgo −0,47 m en sin_memoria).",
+    "codigo": "def c_sin_mem_coca_desvio_25(P, ctx, mod):\n    sc = ctx.get(\"serieCoca\")\n    if not sc:\n        return None\n    nueva_coca = [round(1.0 + 0.75 * (float(x) - 1.0), 4) for x in sc]\n    ctx[\"memoria\"] = None\n    ctx[\"serieCoca\"] = nueva_coca\n    return P, ctx, {\"memoria\": None, \"serieCoca\": nueva_coca}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2129.1,
+     2126.65,
+     2123.03
+    ],
+    "candidato_1_7_14": [
+     2129.06,
+     2126.87,
+     2123.32
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieCoca"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "mem_25_paute_obs_3d",
+    "nombre": "Memoria al 25 % + Paute observado hasta día 3",
+    "hipotesis": "Reducir la memoria a la mitad y aplicar el factor observado del Paute (tope 1,5) únicamente en los días 1 a 3 corrige el rezago a 1 día y el pesimismo a 3 días sin inflar la entrada de agua en los plazos de 7 a 14 días.",
+    "promocion": "luis",
+    "por_que": "El titular presenta un sesgo pesimista creciente en los primeros días (−0,24 m a 2 días y −0,72 m a 3 días), pero usar el factor observado del Paute en todo el horizonte (sin_mem_paute_obs) mete demasiada agua en las subidas y empeora el optimismo a 14 días. Limitar el factor observado del Paute a la ventana de 1 a 3 días (más corta y segura que los 5 días de paute_observado_hasta_dia5) junto con media memoria ataca el error de corto plazo sin contaminar la trayectoria a 7 y 14 días.",
+    "codigo": "def c_mem_25_paute_obs_3d(P, ctx, mod):\n    mem = ctx.get(\"memoria\")\n    bruta = mod.get(\"serieMazarBruta\")\n    info = mod.get(\"ajuste_paute\") or {}\n    f = info.get(\"observado\")\n    actual = ctx.get(\"serieMazar\")\n    if not mem or not bruta or not actual or not isinstance(f, (int, float)):\n        return None\n    f_val = max(0.0, min(1.5, float(f)))\n    nueva_paute = list(actual)\n    cambio = False\n    for d in range(1, min(4, len(bruta), len(nueva_paute))):\n        b = float(bruta[d])\n        if b > 1.0:\n            val = round(1.0 + (b - 1.0) * f_val, 4)\n            if val != nueva_paute[d]:\n                nueva_paute[d] = val\n                cambio = True\n    if not cambio:\n        return None\n    nueva_mem = [round(float(x) * 0.5, 2) for x in mem]\n    ctx[\"memoria\"] = nueva_mem\n    ctx[\"serieMazar\"] = nueva_paute\n    return P, ctx, {\"memoria\": nueva_mem, \"serieMazar\": nueva_paute}"
+   },
+   "prueba": {
+    "ok": true,
+    "nota": "devuelve None con los datos de hoy (no aplica hoy)"
+   },
+   "estado": "lista para revisión de Claude"
+  }
+ ],
+ "estado": "3 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-13-mem_25_coca_desvio_25"
+}

@@ -713,6 +713,63 @@ def factor_memoria_titular(aplicados):
     return f
 
 
+def c_mem_25_coca_desvio_25(P, ctx, mod):
+    mem = ctx.get("memoria")
+    sc = ctx.get("serieCoca")
+    if not mem or not sc:
+        return None
+    nueva_mem = [round(float(x) * 0.5, 2) for x in mem]
+    nueva_coca = [round(1.0 + 0.75 * (float(x) - 1.0), 4) for x in sc]
+    ctx["memoria"] = nueva_mem
+    ctx["serieCoca"] = nueva_coca
+    return P, ctx, {"memoria": nueva_mem, "serieCoca": nueva_coca}
+
+
+CANDIDATOS["mem_25_coca_desvio_25"] = {"f": c_mem_25_coca_desvio_25, "promocion": "luis", "origen": "Gemini 2026-12-13", "nombre": "Memoria al 25 % + desvío del Coca al 75 %", "hipotesis": "Reducir la memoria a la mitad y amortiguar un 25 % la variación prevista del río Coca (1 + 0,75·(x − 1)) reduce el pesimismo del titular a 3–7 días sin disparar el optimismo a 14 días tanto como la amortiguación al 50 %."}
+
+
+def c_sin_mem_coca_desvio_25(P, ctx, mod):
+    sc = ctx.get("serieCoca")
+    if not sc:
+        return None
+    nueva_coca = [round(1.0 + 0.75 * (float(x) - 1.0), 4) for x in sc]
+    ctx["memoria"] = None
+    ctx["serieCoca"] = nueva_coca
+    return P, ctx, {"memoria": None, "serieCoca": nueva_coca}
+
+
+CANDIDATOS["sin_mem_coca_desvio_25"] = {"f": c_sin_mem_coca_desvio_25, "promocion": "luis", "origen": "Gemini 2026-12-13", "nombre": "Sin memoria + desvío del Coca al 75 %", "hipotesis": "Eliminar la memoria de 48 h y amortiguar un 25 % las variaciones del río Coca (1 + 0,75·(x − 1)) conserva la ganancia a 1 día de sin_memoria y corrige parte del pesimismo a 5 y 7 días sin excederse a 14 días."}
+
+
+def c_mem_25_paute_obs_3d(P, ctx, mod):
+    mem = ctx.get("memoria")
+    bruta = mod.get("serieMazarBruta")
+    info = mod.get("ajuste_paute") or {}
+    f = info.get("observado")
+    actual = ctx.get("serieMazar")
+    if not mem or not bruta or not actual or not isinstance(f, (int, float)):
+        return None
+    f_val = max(0.0, min(1.5, float(f)))
+    nueva_paute = list(actual)
+    cambio = False
+    for d in range(1, min(4, len(bruta), len(nueva_paute))):
+        b = float(bruta[d])
+        if b > 1.0:
+            val = round(1.0 + (b - 1.0) * f_val, 4)
+            if val != nueva_paute[d]:
+                nueva_paute[d] = val
+                cambio = True
+    if not cambio:
+        return None
+    nueva_mem = [round(float(x) * 0.5, 2) for x in mem]
+    ctx["memoria"] = nueva_mem
+    ctx["serieMazar"] = nueva_paute
+    return P, ctx, {"memoria": nueva_mem, "serieMazar": nueva_paute}
+
+
+CANDIDATOS["mem_25_paute_obs_3d"] = {"f": c_mem_25_paute_obs_3d, "promocion": "luis", "origen": "Gemini 2026-12-13", "nombre": "Memoria al 25 % + Paute observado hasta día 3", "hipotesis": "Reducir la memoria a la mitad y aplicar el factor observado del Paute (tope 1,5) únicamente en los días 1 a 3 corrige el rezago a 1 día y el pesimismo a 3 días sin inflar la entrada de agua en los plazos de 7 a 14 días."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})
