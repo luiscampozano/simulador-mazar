@@ -74,12 +74,16 @@ def main():
         if time.time() - t_ini > limite: print("tiempo agotado; sigue en la próxima corrida"); break
         tmp = f"/tmp/nm_{k}"; shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
         t0 = time.time(); err = None
-        for version in ("vdt2021", "vDT2021"):
-            req = {"variable": ["daily"], "year": [str(y)], "month": [f"{m:02d}"], "day": [f"{d:02d}" for d in range(1, 32)], "version": version}
+        import calendar
+        req = {"variable": ["daily"], "year": [str(y)], "month": [f"{m:02d}"],
+               "day": [f"{d:02d}" for d in range(1, calendar.monthrange(y, m)[1] + 1)], "version": "vdt2021"}
+        for intento in range(4):   # la CDS solo acepta pedidos de uno en uno por conjunto: si hay cola, esperar y reintentar
             try:
                 c.retrieve(CONJ, req, target=f"{tmp}/a.bin"); err = None; break
             except Exception as e:
-                err = str(e)[:600]; print(k, version, "error:", err, flush=True)
+                err = str(e)[:600]; print(k, "intento", intento + 1, "error:", err, flush=True)
+                if "queued requests" not in err: break
+                time.sleep(120)
         if err:
             est["meses"][k] = {"error": err, "seg": round(time.time() - t0)}; break
         tam = os.path.getsize(f"{tmp}/a.bin")
