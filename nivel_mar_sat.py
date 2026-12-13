@@ -68,15 +68,18 @@ def main():
     CSV = os.path.join(RAIZ, "nivel_mar", f"sla_{desde}.csv"); ESTADO = os.path.join(RAIZ, "nivel_mar", f"estado_{desde}.json")
     est = json.load(open(ESTADO)) if os.path.exists(ESTADO) else {"meses": {}}
     ya = hechos(); t_ini = time.time(); limite = float(os.environ.get("MINUTOS", "320")) * 60
-    for y, m in meses(desde, hasta):
-        k = f"{y}-{m:02d}"
-        if k in ya: continue
+    import calendar
+    pend = [(y, m) for y, m in meses(desde, hasta) if f"{y}-{m:02d}" not in ya]
+    N = int(os.environ.get("MESES_POR_PEDIDO", "3"))   # 13 dic: varios meses (del mismo año) en un pedido = menos filas en la cola
+    while pend:
         if time.time() - t_ini > limite: print("tiempo agotado; sigue en la próxima corrida"); break
+        y = pend[0][0]; grupo = [ym for ym in pend[:N] if ym[0] == y]
+        k = f"{y}-{grupo[0][1]:02d}" + (f"..{grupo[-1][1]:02d}" if len(grupo) > 1 else "")
         tmp = f"/tmp/nm_{k}"; shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
         t0 = time.time(); err = None
-        import calendar
-        req = {"variable": ["daily"], "year": [str(y)], "month": [f"{m:02d}"],
-               "day": [f"{d:02d}" for d in range(1, calendar.monthrange(y, m)[1] + 1)], "version": "vdt2021"}
+        ndias = 31 if len(grupo) > 1 else calendar.monthrange(y, grupo[0][1])[1]
+        req = {"variable": ["daily"], "year": [str(y)], "month": [f"{m:02d}" for _, m in grupo],
+               "day": [f"{d:02d}" for d in range(1, ndias + 1)], "version": "vdt2021"}
         for intento in range(4):   # la CDS solo acepta pedidos de uno en uno por conjunto: si hay cola, esperar y reintentar
             try:
                 c.retrieve(CONJ, req, target=f"{tmp}/a.bin"); err = None; break
@@ -85,6 +88,8 @@ def main():
                 if "queued requests" not in err: break
                 time.sleep(120)
         if err:
+            if len(grupo) > 1 and N > 1:   # el pedido grande no pasó: seguir de a un mes
+                print("vuelvo a pedidos de 1 mes", flush=True); N = 1; est["nota_grupo"] = err[:300]; continue
             est["meses"][k] = {"error": err, "seg": round(time.time() - t0)}; break
         tam = os.path.getsize(f"{tmp}/a.bin")
         try:
@@ -101,8 +106,13 @@ def main():
             w = csv.DictWriter(f, fieldnames=CAMPOS)
             if nuevo: w.writeheader()
             for r in sorted(filas, key=lambda r: (r["fecha"], r["punto"])): w.writerow(r)
-        est["meses"][k] = {"dias": len(filas) // len(PUNTOS), "mb": round(tam / 1e6, 1), "seg": round(time.time() - t0)}
-        print(k, est["meses"][k], flush=True)
+        seg = round(time.time() - t0)
+        for _, m in grupo:
+            km = f"{y}-{m:02d}"
+            est["meses"][km] = {"dias": sum(1 for r in filas if r["fecha"][:7] == km) // len(PUNTOS),
+                                "mb": round(tam / 1e6 / len(grupo), 1), "seg": round(seg / len(grupo)), "pedido": k}
+        print(k, len(filas) // len(PUNTOS), "días", round(tam / 1e6), "MB", seg, "s", flush=True)
+        pend = pend[len(grupo):]
         shutil.rmtree(tmp, ignore_errors=True)
         est["actualizado"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         json.dump(est, open(ESTADO, "w"), indent=1)
