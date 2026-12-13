@@ -6,8 +6,7 @@ import csv, glob, json, os, shutil, sys, tarfile, time, zipfile
 from datetime import date, datetime, timezone
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
-CSV = os.path.join(RAIZ, "nivel_mar", "sla_puntos.csv")
-ESTADO = os.path.join(RAIZ, "nivel_mar", "estado.json")
+CSV = ESTADO = None   # por tramo: nivel_mar/sla_<desde>.csv y estado_<desde>.json (tramos en paralelo, sin choques)
 CONJ = "satellite-sea-level-global"
 # punto: (lat, lon) de referencia; se toma la celda de mar más cercana con dato (±2 celdas de 0,25°) y la media de un cuadro de 1°
 PUNTOS = {"la_libertad": (-2.22, -81.00), "galapagos_santa_cruz": (-0.80, -90.30)}
@@ -64,7 +63,9 @@ def main():
     tok = os.environ.get("CDS_API_KEY", "").strip()
     if not tok: sys.exit("Falta el secreto CDS_API_KEY")
     c = Client(url="https://cds.climate.copernicus.eu/api", key=tok, progress=False)
+    global CSV, ESTADO
     desde, hasta = sys.argv[1], sys.argv[2]
+    CSV = os.path.join(RAIZ, "nivel_mar", f"sla_{desde}.csv"); ESTADO = os.path.join(RAIZ, "nivel_mar", f"estado_{desde}.json")
     est = json.load(open(ESTADO)) if os.path.exists(ESTADO) else {"meses": {}}
     ya = hechos(); t_ini = time.time(); limite = float(os.environ.get("MINUTOS", "320")) * 60
     for y, m in meses(desde, hasta):
