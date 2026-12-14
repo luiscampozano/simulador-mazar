@@ -713,6 +713,65 @@ def factor_memoria_titular(aplicados):
     return f
 
 
+def c_coca_desvio_mitad_desde_dia2(P, ctx, mod):
+    s = ctx.get("serieCoca")
+    if not s or len(s) < 3:
+        return None
+    nueva = list(s)
+    changed = False
+    for i in range(2, len(nueva)):
+        x = float(nueva[i])
+        w = 0.25 if i == 2 else 0.5
+        val = round(1.0 + (1.0 - w) * (x - 1.0), 4)
+        if abs(val - x) > 1e-4:
+            changed = True
+        nueva[i] = val
+    if not changed:
+        return None
+    ctx["serieCoca"] = nueva
+    return P, ctx, {"serieCoca": nueva}
+
+
+CANDIDATOS["coca_desvio_mitad_desde_dia2"] = {"f": c_coca_desvio_mitad_desde_dia2, "promocion": "auto", "origen": "Gemini 2026-12-14", "nombre": "Desvío del río Coca a la mitad desde el día 2", "hipotesis": "Amortiguar a la mitad la variación relativa de la serie del río Coca solo desde el día 2 (día 2 con peso 0,25, días 3+ a la mitad, días 0–1 intactos) corrige el pesimismo de 3 a 14 días sin empeorar el error ni el sesgo positivo a 1 día."}
+
+
+def c_mem_25_sin_autoajuste(P, ctx, mod):
+    mem = ctx.get("memoria")
+    aj = ctx.get("ajuste", 1.0)
+    if not mem and (aj is None or abs(float(aj) - 1.0) < 1e-4):
+        return None
+    cambios = {}
+    if mem:
+        nueva_mem = [round(float(x) * 0.5, 2) for x in mem]
+        ctx["memoria"] = nueva_mem
+        cambios["memoria"] = nueva_mem
+    ctx["ajuste"] = 1.0
+    cambios["ajuste"] = 1.0
+    return P, ctx, cambios
+
+
+CANDIDATOS["mem_25_sin_autoajuste"] = {"f": c_mem_25_sin_autoajuste, "promocion": "luis", "origen": "Gemini 2026-12-14", "nombre": "Memoria al 25 % y sin autoajuste", "hipotesis": "Reducir la memoria del titular a la mitad (25 % de la cruda) y fijar el autoajuste en 1,0 combina la menor inercia en las subidas con la eliminación del sobreajuste en las bajadas, reduciendo el error a 1 día en ambos regímenes sin empeorar a 7 y 14 días."}
+
+
+def c_mem_25_coca_mitad_dia2(P, ctx, mod):
+    mem = ctx.get("memoria")
+    s = ctx.get("serieCoca")
+    if not mem or not s or len(s) < 3:
+        return None
+    nueva_mem = [round(float(x) * 0.5, 2) for x in mem]
+    nueva_coca = list(s)
+    for i in range(2, len(nueva_coca)):
+        x = float(nueva_coca[i])
+        w = 0.25 if i == 2 else 0.5
+        nueva_coca[i] = round(1.0 + (1.0 - w) * (x - 1.0), 4)
+    ctx["memoria"] = nueva_mem
+    ctx["serieCoca"] = nueva_coca
+    return P, ctx, {"memoria": nueva_mem, "serieCoca": nueva_coca}
+
+
+CANDIDATOS["mem_25_coca_mitad_dia2"] = {"f": c_mem_25_coca_mitad_dia2, "promocion": "luis", "origen": "Gemini 2026-12-14", "nombre": "Memoria al 25 % y desvío del Coca a la mitad desde día 2", "hipotesis": "Reducir a la mitad la memoria del titular (para bajar el rezago en los días 0–1) y amortiguar a la mitad la variación de la serie del río Coca solo desde el día 2 mejora el error a 1 día sin la contaminación de corto plazo de mem_25_coca_mitad y corrige el pesimismo de 3 a 14 días."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})
