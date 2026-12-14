@@ -3610,12 +3610,18 @@ def _registrar_entradas(ts, P, ctx, d_tit, mod):
     fac0 = float((ctx.get("ccsFactor") or [1.0])[0])
     reg[ts] = {"q_entrada0_m3s": _n(d_tit[0]["qin"], 1), "demanda_mw": _n(P.get("demanda"), 1), "q_coca0_m3s": _n(qc0, 1) if qc0 is not None else None,
                "coca0_mw_aprox": _n(min(5 * qc0, 1200) * (0.5 if qc0 > 450 else 1) * fac0, 1) if qc0 is not None else None, "otras_mw": _n(P.get("other"), 1),
-               "termica_mw": _n(P.get("therm"), 1), "importacion_mw": _n(P.get("imp"), 1), "cortes_mw": _n(P.get("cut"), 1),
+               "termica_mw": _n(P.get("therm"), 1), "importacion_mw": _n(P.get("imp"), 1), "cortes_manual_mw": _n(P.get("cut"), 1),
                "serie_paute_0_7": [_n(x, 3) for x in (ctx.get("serieMazar") or [])[:8]],
                "serie_coca_0_7": [_n(x, 3) for x in (ctx.get("serieCoca") or [])[:8]],
                "memoria_0_3": [_n(x, 3) for x in (ctx.get("memoria") or [])[:4]] if ctx.get("memoria") else None,
                "cota0": _n(ctx.get("cota"), 2),
                "titular_cota": {str(k): _n(d_tit[k]["cota"], 2) for k in (1, 3, 7, 14) if k < len(d_tit)}}
+    try:   # líder de Mazar 14 dic: los cortes que el titular APLICA cada día (plan o cut × cut_dias), no manual.cut (que con
+        # todos los días en false registraba 300 MW que el modelo no usa)
+        cd = [_desglose_otras_cortes(P, ctx, k, 0.0)["cortes_mw"] for k in range(8)]
+        reg[ts]["cortes_mw"] = cd[0]; reg[ts]["cortes_mw_0_7"] = cd
+    except Exception:
+        reg[ts]["cortes_mw"] = None
     lim = (_ts_dt(ts) - timedelta(days=14)).isoformat(timespec="minutes")
     _escribir(F_ENTRADAS, {k: v for k, v in sorted(reg.items()) if k >= lim}, compacto=True)
 
@@ -7397,3 +7403,212 @@ CANDIDATOS["sin_mem_coca_desvio_25"] = {"f": c_sin_mem_coca_desvio_25, "promocio
     "hipotesis": "Gemini 13 dic, armado con piezas por el revisor (sin_memoria + serie del Coca 1 + 0,75·(x − 1)). Corregida: sin_memoria "
                  "NO gana a 1 día (−1,1 %, 165 casos; +8,2 % a 7 y +1,4 % a 14; sesgo +0,32 m a 1 día y −1,44 a 14), y subir la cota a "
                  "1 día lo empeora. Hoy frente al titular: +0,07 m a 1 día, +0,88 a 7 y +2,49 a 14. Espera −2 % a 1 día; se mide a 7–14 días."}
+
+
+# ───────────── Auditor 14 dic: Gemini (lote del 14 dic), cerebros 14 dic y comité 14 dic (revisor Claude independiente) ─────────────
+_OR_G14D, _OR_C14D = "Gemini 2026-12-14", "cerebro 2026-12-14"
+
+
+def _coca_desvio_mitad_desde_dia2(P, ctx, mod):
+    """Gemini 14 dic (pieza): la serie del río Coca conserva su desvío respecto de 1 en los días 0–1; el día 2 conserva el 75 % y
+    desde el día 3 la mitad: 1 + (1 − w)·(x − 1), w = 0,25 el día 2 y 0,5 después. Si no cambia nada, no corre."""
+    s = ctx.get("serieCoca")
+    if not s or len(s) < 3:
+        return None
+    nueva = list(s)
+    cambio = False
+    for i in range(2, len(nueva)):
+        x = float(nueva[i])
+        w = 0.25 if i == 2 else 0.5
+        v = round(1.0 + (1.0 - w) * (x - 1.0), 4)
+        if abs(v - x) > 1e-4:
+            cambio = True
+        nueva[i] = v
+    if not cambio:
+        return None
+    ctx["serieCoca"] = nueva
+    return P, ctx, {"serieCoca": nueva}
+
+
+def c_mem_25_coca_mitad_dia2(P, ctx, mod):
+    return _combinar(P, ctx, mod, c_memoria_mitad, _coca_desvio_mitad_desde_dia2)
+
+
+CANDIDATOS["coca_desvio_mitad_desde_dia2"] = {"f": _coca_desvio_mitad_desde_dia2, "promocion": "luis", "origen": _OR_G14D,
+    "nombre": "Desvío del río Coca a la mitad desde el día 2",
+    "hipotesis": "Gemini 14 dic (revisor: promoción 'luis' como coca_desvio_mitad, misma regla fija): la serie del Coca igual al titular "
+                 "en los días 0–1, al 75 % de su desvío el día 2 y a la mitad desde el 3. A 1 día es idéntico al titular (0 %): no puede "
+                 "pasar a titular, es solo medición de 5–14 días, donde está el pesimismo del titular (sesgo del marcador del 14 dic: "
+                 "+0,26 m a 1 día, −0,11 a 3, −1,46 a 5, −3,51 a 7, −2,67 a 14). Referencia: coca_desvio_mitad (todos los días) va "
+                 "−0,8 % a 1 día. Espera +2 % a 7 días."}
+CANDIDATOS["mem_25_coca_mitad_dia2"] = {"f": c_mem_25_coca_mitad_dia2, "promocion": "luis", "origen": _OR_G14D,
+    "nombre": "Memoria al 25 % + desvío del Coca a la mitad desde el día 2",
+    "hipotesis": "Gemini 14 dic, armado con piezas por el revisor (memoria_mitad + la pieza anterior; estricto: si el Coca no cambia desde "
+                 "el día 2, no corre). La memoria queda al 25 % de la cruda solo mientras demanda_real_mem siga en el titular. A 1 día es "
+                 "idéntico a memoria_mitad (−3,3 %, 165 casos), así que no puede pasar a titular; mem_25_coca_mitad (Coca desde el día 0) "
+                 "va −9,3 % a 1 día y la pieza del Coca sola, −0,8 %. Se mide a 3–14 días (memoria_mitad_coca_dia2: +16,6 % a 7 días, "
+                 "−0,3 % a 14). Espera +2 % a 7 días (a 1 día ≈ −3 %, como memoria_mitad)."}
+
+
+_RP_PICO, _RP_CAIDA, _RP_LLUVIA = 90.0, 0.75, 30.0   # m³/s, caída diaria, mm en los días 1–3. CONGELADO 2026-12-14 (comité)
+
+
+def c_recesion_rapida_pico90(P, ctx, mod):
+    """comite_20261214_1 (idea del comité 14 dic, mazar_tendencia): si en los 3 últimos días cerrados del Celec diario hubo un
+    caudal ≥ 90 m³/s, el caudal de hoy (qMazar) no supera ese pico y la lluvia pronosticada del Paute de los días 1–3 (pronóstico
+    de ESTA corrida, la misma que usa recesion_humeda_lluvia) suma < 30 mm, la serie del Paute de los días 1–7 baja al menos 25 %
+    por día desde el día 0: s[d] = mín(titular, máx(base, s0 × 0,75^d)); base = mediana Celec de los 7 días antes del pico
+    (relativa a qMazar), para no bajar del caudal normal. Solo baja; con wPaute a mano no actúa. Si no se cumple = titular."""
+    ts = mod.get("_ts"); s = ctx.get("serieMazar"); q0 = float(P.get("qMazar") or 0)
+    if not ts or not s or len(s) < 2 or q0 <= 0:
+        return None
+    hoy = _ts_dt(ts).date()
+    serie = _q_celec_hasta(hoy.isoformat())
+    if len(serie) < 10 or serie[-1][0] < (hoy - timedelta(days=3)).isoformat():
+        return None
+    q = [x for _, x in serie]
+    ult = q[-3:]
+    ip = len(q) - 3 + ult.index(max(ult))
+    pico = q[ip]
+    base = statistics.median(q[ip - 7:ip])
+    pr = _leer_json_lab(F_PAUTE_PRON) or {}
+    if str(pr.get("generado") or "")[:10] != hoy.isoformat():
+        return None
+    por = dict(zip(pr.get("dias") or [], pr.get("lluvia_mm") or []))
+    ll = [por.get((hoy + timedelta(days=k)).isoformat()) for k in (1, 2, 3)]
+    if not all(isinstance(x, (int, float)) for x in ll):
+        return None
+    info = {"pico_m3s": round(pico, 1), "dia_pico": serie[ip][0], "base_m3s": round(base, 1), "q_hoy_m3s": round(q0, 1),
+            "lluvia_1_3_mm": round(sum(ll), 1), "umbral_pico": _RP_PICO, "caida": _RP_CAIDA, "umbral_lluvia": _RP_LLUVIA}
+    if pico < _RP_PICO or q0 > pico or sum(ll) >= _RP_LLUVIA or P.get("wPaute") != "auto":
+        return P, ctx, dict(info, aplicado=False)
+    s0 = float(s[0] or 0); piso = base / q0
+    nueva = [float(x or 0) for x in s]
+    for d in range(1, min(8, len(nueva))):
+        nueva[d] = round(min(nueva[d], max(piso, s0 * _RP_CAIDA ** d)), 4)
+    if max(abs(a - float(b or 0)) for a, b in zip(nueva, s)) < 1e-4:
+        return P, ctx, dict(info, aplicado=False)
+    ctx["serieMazar"] = nueva
+    return P, ctx, dict(info, aplicado=True, serieMazar=nueva)
+
+
+_PCM_TOPE = 1.7   # tope del factor observado (observado 1,68 en 19 días al 8 dic). CONGELADO 2026-12-14
+
+
+def c_paute_obs_cuenca_mojada(P, ctx, mod):
+    """leccion_20261214_2 (comité 14 dic, mazar_lluvia_promesa): con la cuenca mojada (media Celec de los 3 días cerrados ≥ 68,5
+    m³/s, tercil congelado de ajuste_paute_cuenca_mojada) y el ajuste observado del robot (ajuste_paute.observado, 21 días) mayor
+    que el factor aplicado (con freno y tope 1,2), las subidas que promete la lluvia (serie bruta > 1) usan el observado entero,
+    con tope 1,7. Cuenca seca o media, u observado ≤ aplicado = titular. A diferencia de paute_ajuste_completo (retirado: el
+    observado siempre) y de ajuste_paute_cuenca_mojada (recalcula el factor por tercil), solo actúa con la cuenca mojada."""
+    ts, bruta = mod.get("_ts"), mod.get("serieMazarBruta")
+    ap = mod.get("ajuste_paute") or {}
+    obs, fac = ap.get("observado"), ap.get("factor")
+    if not ts or not bruta or P.get("wPaute") != "auto" or not isinstance(obs, (int, float)) or not isinstance(fac, (int, float)):
+        return None
+    hoy = _ts_dt(ts).date()
+    celec = {k: v.get("q") for k, v in (_leer(os.path.join("historial", "celec_diario.json"), {}) or {}).items()
+             if isinstance(v, dict) and isinstance(v.get("q"), (int, float)) and k < hoy.isoformat()}
+    e = _apm_estado(celec, hoy)
+    if e is None:
+        return None
+    info = {"estado_cuenca": ["seca", "media", "mojada"][e], "observado": round(float(obs), 3), "factor_titular": round(float(fac), 3)}
+    if e != 2 or float(obs) <= float(fac):
+        return P, ctx, dict(info, aplicado=False)
+    f = min(_PCM_TOPE, float(obs))
+    actual = ctx.get("serieMazar") or bruta
+    serie = [round(1 + (float(b) - 1) * f, 4) if float(b) > 1 else float(a) for a, b in zip(actual, bruta)]
+    ctx["serieMazar"] = serie
+    return P, ctx, dict(info, aplicado=True, factor=round(f, 3), serieMazar=serie)
+
+
+def c_otras_residuo_cenace_3d(P, ctx, mod):
+    """Líder de Mazar 14 dic ('otras_residuo_cenace_3d'): las 'otras' hidroeléctricas (P.other) = mediana de los 3 últimos días
+    CERRADOS del residuo del Cenace (hidro del balance diario − Coca Codo − Paute − Sopladora − Mazar, de la generación por planta
+    acumulada del día, misma fórmula que otras_mw del robot), en vez de lo medido hoy con ≥ 12 h. Exige que el último día usado
+    tenga ≤ 3 días y que cada día llegue a ≥ 23 h. Tope 500–2.200 MW como el robot. Pieza sola (retador: medirla ≥ 14 días antes
+    de combinarla con demanda_real)."""
+    ts = mod.get("_ts")
+    if not ts:
+        return None
+    hoy = _ts_dt(ts).date()
+    g = _leer_json_lab(os.path.join("registro", "generacion.json")) or {}
+    bal, pl = g.get("balance") or {}, g.get("plantas") or {}
+    vals, dias = [], []
+    for d in sorted(set(bal) & set(pl), reverse=True):
+        if d >= hoy.isoformat():
+            continue
+        if not vals and d < (hoy - timedelta(days=3)).isoformat():
+            return None
+        try:
+            h, e = (pl[d] or [])[-1]
+            h = float(h); hid = float((bal[d] or {})["hidro"])
+            if h < 23.0:
+                continue
+            resto = sum(float(e.get(k) or 0) for k in ("Coca Codo", "Paute", "Sopladora", "Mazar")) / h
+        except Exception:
+            continue
+        vals.append(hid - resto); dias.append(d)
+        if len(vals) == 3:
+            break
+    if len(vals) < 3:
+        return None
+    o0 = float(P.get("other") or 0)
+    P["other"] = int(max(500.0, min(2200.0, round(statistics.median(vals) / 10.0) * 10)))
+    return P, ctx, {"other": P["other"], "other_titular": round(o0), "residuos_mw": [round(x) for x in vals], "dias": dias}
+
+
+_SAB_F4 = 0.68   # ficha 4 del cuaderno de Mazar (sábado ≈ 68 % del viernes), no ajustado al caso. CONGELADO 2026-12-14
+
+
+def c_sabado_mazar_ficha4(P, ctx, mod):
+    """Investigador 14 dic ('sabado_mazar_ficha4'): en las corridas en que el sábado es el día 0 o el 1 (viernes y sábado), el MWh de
+    Mazar de ese sábado = 0,68 × el MWh Celec de Mazar del último día laborable ya publicado (lunes a viernes, sin feriado ni corte,
+    anterior a hoy, hasta 7 días atrás), en vez del despacho del titular. Sábado feriado = titular. Vía memoria con _fijar_mazar."""
+    ts = mod.get("_ts")
+    if not ts:
+        return None
+    hoy = _ts_dt(ts).date().isoformat()
+    sin_cambio = (P, ctx, {"memoria": list(ctx.get("memoria") or []), "dias_objetivo": []})
+    dias = [k for k in (0, 1) if (ctx.get("diaSemana0", 1) + k) % 7 == 6 and not _es_feriado_futuro(ctx, k)]
+    if not dias:
+        return sin_cambio
+    manual = (_leer_json_lab("datos.json") or {}).get("manual") or {}
+    lab = _laborales_previos(hoy, manual, 1, atras=7)
+    if not lab:
+        return sin_cambio
+    d, x = lab[0]
+    mwh = _SAB_F4 * float(x["maz"])
+    r = _fijar_mazar(ctx, mod, {k: mwh for k in dias})
+    if not r:
+        return None
+    m, det = r
+    return P, ctx, {"memoria": m, "dias_objetivo": det, "laborable": d, "mwh_laborable": float(x["maz"])}
+
+
+_cand_3nov("recesion_rapida_pico90", c_recesion_rapida_pico90, "Tras un pico ≥ 90 m³/s sin lluvia nueva: el caudal baja 25 % por día",
+           "comite_20261214_1 (idea del comité 14 dic, mazar_tendencia): 3 de los 4 errores de la semana fueron recesiones tras picos "
+           "> 90 m³/s más rápidas que lo supuesto (7 dic 114,8 → 108,6 → 89,1 frente a ~103; 10 dic 157,2 → 100,0 → 65,3, −35 %, frente "
+           "al −12 % de la ficha 3; 12 dic 96,4 → 58,2 frente a 92). Pico en los 3 últimos días cerrados ≥ 90 m³/s, caudal de hoy ≤ pico "
+           "y lluvia pronosticada del Paute días 1–3 < 30 mm (complemento de recesion_humeda_lluvia): días 1–7 = mín(titular, máx(base "
+           "previa al pico, día 0 × 0,75^d)). Umbrales del comité, CONGELADOS 2026-12-14. Espera +3 % a 1 día(s) (el comité prometía +4; "
+           "prudente: solo actúa tras picos).", origen="comité 2026-12-14 (comite_20261214_1)")
+_cand_3nov("paute_obs_cuenca_mojada", c_paute_obs_cuenca_mojada, "Cuenca mojada: la lluvia del Paute con el ajuste observado entero",
+           "leccion_20261214_2 (lección del comité 14 dic, mazar_lluvia_promesa): con la cuenca ya mojada (27,4 y 19,4 mm el 4–5 dic, "
+           "5,5 y 10,1 mm el 7–8 dic) el titular aplicó 113 % en ajuste_paute frente a 168 % observado en 19 días y quedó −0,93 m corto "
+           "en la crecida del 8 dic (157,2 m³/s reales frente a ~85). Solo con cuenca mojada (media Celec de 3 días cerrados ≥ 68,5 m³/s, "
+           "tercil congelado el 10 dic) y observado > aplicado: subidas de la lluvia con el observado entero (tope 1,7). Hoy (cuenca media, "
+           "68,4 m³/s) no actúa. Espera +2 % a 3 día(s) (prudente: actúa pocos días).", origen="comité 2026-12-14 (leccion_20261214_2)")
+_cand_3nov("otras_residuo_cenace_3d", c_otras_residuo_cenace_3d, "Otras hidroeléctricas = residuo del Cenace (mediana de 3 días cerrados)",
+           "Líder de Mazar 14 dic: las 'otras' del modelo quedan 265–350 MW bajo lo medido a 1, 3 y 7 días; el residuo del Cenace de los "
+           "días cerrados (hidro − Coca Codo − complejo Paute) fue 1.923, 2.025 y 1.979 MW el 11–13 dic frente a 1.730 del titular. Ojo: "
+           "cambia P.other desde el día 0 (el robot no tiene 'otras' por día), así que también mueve el día 1; más 'otras' = menos Paute "
+           "= cota más alta. Retador: medirla sola ≥ 14 días antes de combinarla con demanda_real (−8,7 % a 1 día). Espera +3 % a 7 días, "
+           "puede perder a 1 día.", origen=_OR_C14D)
+_cand_3nov("sabado_mazar_ficha4", c_sabado_mazar_ficha4, "Sábado: Mazar = 68 % del último laborable",
+           "Investigador 14 dic: el sábado 12 dic el titular puso Mazar en 0 y turbinó 1.071,8 MWh (+0,82 m de error a 1 día; 7.º caso "
+           "seguido con Mazar por debajo de lo real). Ficha 4: el sábado ≈ 68 % del viernes (1.513 × 0,68 ≈ 1.029). Retroprueba en 3 "
+           "sábados: error medio 335 MWh frente a 678 del titular (n = 3, no concluyente; el 5 dic, con crecida, el titular acertó con 0). "
+           "Solo corridas de viernes y sábado. En la corrida del viernes la base es el jueves (último laborable publicado); la retroprueba "
+           "corresponde a la corrida del sábado. Factor de la ficha, CONGELADO 2026-12-14. Espera +2 % a 1 día (actúa 2 días por semana).",
+           origen=_OR_C14D + " (investigador)")
