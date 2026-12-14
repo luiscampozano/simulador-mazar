@@ -1,0 +1,98 @@
+{
+ "fecha": "2026-12-14",
+ "modelo": "gemini-4-argon",
+ "gasto_mes_usd": 1.481,
+ "lote": {
+  "nombre": "batches/a862vqge5ov3kg6efrn3qh5frfp6lzflm58c",
+  "enviado": "2026-12-14T00:43-05:00",
+  "recogido": "2026-12-14T02:06-05:00",
+  "estado_lote": "BATCH_STATE_SUCCEEDED"
+ },
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "coca_desvio_mitad_desde_dia2",
+    "nombre": "Desvío del río Coca a la mitad desde el día 2",
+    "hipotesis": "Amortiguar a la mitad la variación relativa de la serie del río Coca solo desde el día 2 (día 2 con peso 0,25, días 3+ a la mitad, días 0–1 intactos) corrige el pesimismo de 3 a 14 días sin empeorar el error ni el sesgo positivo a 1 día.",
+    "promocion": "auto",
+    "por_que": "El marcador muestra que el titular tiene sesgo optimista a 1 día (+0,258 m, error 0,493 m) pero se vuelve fuertemente pesimista desde el día 3 (−0,312 m a 3 d, −2,063 m a 5 d, −3,328 m a 7 d y −1,536 m a 14 d). Los candidatos que amortiguan la caída del río Coca desde el día 0 (como mem_25_coca_mitad y mem_25_coca_desvio_25) suben la cota también en el día 1 (+4 a +7 cm), lo que empeora el sesgo positivo de corto plazo y les impide ganar a 1 día. Al aplicar la amortiguación 1 + 0,5·(x − 1) únicamente desde el día 2, se deja intacto el plazo de 1 día y se ataca directamente el pesimismo de mediano y largo plazo.",
+    "codigo": "def c_coca_desvio_mitad_desde_dia2(P, ctx, mod):\n    s = ctx.get(\"serieCoca\")\n    if not s or len(s) < 3:\n        return None\n    nueva = list(s)\n    changed = False\n    for i in range(2, len(nueva)):\n        x = float(nueva[i])\n        w = 0.25 if i == 2 else 0.5\n        val = round(1.0 + (1.0 - w) * (x - 1.0), 4)\n        if abs(val - x) > 1e-4:\n            changed = True\n        nueva[i] = val\n    if not changed:\n        return None\n    ctx[\"serieCoca\"] = nueva\n    return P, ctx, {\"serieCoca\": nueva}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2129.36,
+     2127.61,
+     2126.26
+    ],
+    "candidato_1_7_14": [
+     2129.36,
+     2128.78,
+     2128.71
+    ],
+    "cambios_mod": [
+     "serieCoca"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "mem_25_sin_autoajuste",
+    "nombre": "Memoria al 25 % y sin autoajuste",
+    "hipotesis": "Reducir la memoria del titular a la mitad (25 % de la cruda) y fijar el autoajuste en 1,0 combina la menor inercia en las subidas con la eliminación del sobreajuste en las bajadas, reduciendo el error a 1 día en ambos regímenes sin empeorar a 7 y 14 días.",
+    "promocion": "luis",
+    "por_que": "En el marcador actual (23:00), en los casos donde actúa el autoajuste (26 casos, 3 días), sin_autoajuste baja el error medio a 1 día a 0,265 m (mediana 23,6 cm, sesgo +0,058 m) frente a 0,493 m del titular, mientras mantiene intactos los plazos de 7 y 14 días (4,190 vs 4,187 m y 8,856 vs 8,868 m). Por otro lado, cuando el embalse sube y el autoajuste no actúa, el error a 1 día proviene del rezago de la memoria de 48 h (sesgo +0,258 m). Combinar la reducción a la mitad de la memoria del titular con la desactivación del autoajuste permite atacar el error de corto plazo tanto en días de subida como de bajada.",
+    "codigo": "def c_mem_25_sin_autoajuste(P, ctx, mod):\n    mem = ctx.get(\"memoria\")\n    aj = ctx.get(\"ajuste\", 1.0)\n    if not mem and (aj is None or abs(float(aj) - 1.0) < 1e-4):\n        return None\n    cambios = {}\n    if mem:\n        nueva_mem = [round(float(x) * 0.5, 2) for x in mem]\n        ctx[\"memoria\"] = nueva_mem\n        cambios[\"memoria\"] = nueva_mem\n    ctx[\"ajuste\"] = 1.0\n    cambios[\"ajuste\"] = 1.0\n    return P, ctx, cambios"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2129.36,
+     2127.61,
+     2126.26
+    ],
+    "candidato_1_7_14": [
+     2129.34,
+     2127.35,
+     2126.19
+    ],
+    "cambios_mod": [
+     "ajuste",
+     "memoria"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "mem_25_coca_mitad_dia2",
+    "nombre": "Memoria al 25 % y desvío del Coca a la mitad desde día 2",
+    "hipotesis": "Reducir a la mitad la memoria del titular (para bajar el rezago en los días 0–1) y amortiguar a la mitad la variación de la serie del río Coca solo desde el día 2 mejora el error a 1 día sin la contaminación de corto plazo de mem_25_coca_mitad y corrige el pesimismo de 3 a 14 días.",
+    "promocion": "luis",
+    "por_que": "El candidato mem_25_coca_mitad pierde a 1 día (−10,4 %) porque amortiguar la bajada del río Coca desde el día 0 reduce la generación de Paute en las primeras 24 h y sube la cota +0,04 m cuando el titular ya está optimista (+0,258 m de sesgo a 1 d). Sin embargo, desde el día 3 hasta el 14 el titular tiene un sesgo pesimista severo (−2,06 m a 5 d, −3,33 m a 7 d y −1,54 m a 14 d). Al dejar que la reducción de memoria actúe sola en los días 0 y 1 y activar la amortiguación del río Coca recién desde el día 2, se separan limpiamente las ventanas de corto y mediano plazo.",
+    "codigo": "def c_mem_25_coca_mitad_dia2(P, ctx, mod):\n    mem = ctx.get(\"memoria\")\n    s = ctx.get(\"serieCoca\")\n    if not mem or not s or len(s) < 3:\n        return None\n    nueva_mem = [round(float(x) * 0.5, 2) for x in mem]\n    nueva_coca = list(s)\n    for i in range(2, len(nueva_coca)):\n        x = float(nueva_coca[i])\n        w = 0.25 if i == 2 else 0.5\n        nueva_coca[i] = round(1.0 + (1.0 - w) * (x - 1.0), 4)\n    ctx[\"memoria\"] = nueva_mem\n    ctx[\"serieCoca\"] = nueva_coca\n    return P, ctx, {\"memoria\": nueva_mem, \"serieCoca\": nueva_coca}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2129.36,
+     2127.61,
+     2126.26
+    ],
+    "candidato_1_7_14": [
+     2129.34,
+     2128.89,
+     2129.17
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieCoca"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  }
+ ],
+ "estado": "3 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-14-coca_desvio_mitad_desde_dia2"
+}
