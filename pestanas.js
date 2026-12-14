@@ -53,6 +53,9 @@
   };
   const ANIO0 = 2011;          // Mazar se llenó en 2010; desde 2011 opera con el embalse completo
   let cmpSel = "todos", cmpTodas = false;
+  // Semestre que se muestra (Luis, 14 dic): de enero a junio el gráfico pasa a ene–jun; de julio a diciembre, jul–dic.
+  let SEM = { m0: 6, m1: 11, d1: 31, txt: "jul–dic", largo: "entre julio y diciembre" };
+  const semestre = hoy => hoy.getMonth() < 6 ? { m0: 0, m1: 5, d1: 30, txt: "ene–jun", largo: "entre enero y junio" } : { m0: 6, m1: 11, d1: 31, txt: "jul–dic", largo: "entre julio y diciembre" };
   const hist = k => (HISTD && HISTD[k]) || (HISTV && HISTV[k]);
   function serieAnio(y, desde, hasta) {
     const out = [];
@@ -64,7 +67,7 @@
   }
   function aniosDisponibles(y0) {
     const out = [];
-    for (let y = ANIO0; y < y0; y++) if (serieAnio(y, [6, 1], [6, 10]).length) out.push(y);
+    for (let y = ANIO0; y < y0; y++) if (serieAnio(y, [SEM.m0, 1], [SEM.m0, 10]).length) out.push(y);
     return out;
   }
   function subpestanas(y0) {
@@ -84,17 +87,23 @@
     const s = $("cmpOtro"); if (s) s.onchange = () => { if (s.value) { cmpSel = s.value; comparacion(); } };
     if (!HISTV) $("cmpSub").insertAdjacentHTML("beforeend", `<span class="cmp-carga">cargando 2011–2022…</span>`);
   }
+  // el botón de la pestaña dice el año en curso ("2027 vs. años anteriores" desde el 1 de enero)
+  function rotuloAnio() {
+    const b = document.querySelector('[data-tab="comp"]'), y = new Date(D.fecha).getFullYear();
+    if (b && /^\d{4} vs\./.test(b.textContent.trim())) b.textContent = b.textContent.trim().replace(/^\d{4}/, y);
+  }
   function comparacion() {
     const hoy = new Date(D.fecha), y0 = hoy.getFullYear();
+    SEM = semestre(hoy);
     subpestanas(y0);
     if (cmpSel === "todos") return comparacionTodos(hoy, y0);
     return comparacionAnio(hoy, y0, +cmpSel);
   }
 
-  // marco común del gráfico (1 jul → 31 dic, eje por día del año)
+  // marco común del gráfico (el semestre: 1 jul → 31 dic o 1 ene → 30 jun, eje por día del año)
   function marco(todos, cortes) {
     const { W, H, L, R, T, B } = medidas("cmpChart");
-    const x0 = new Date(2000, 6, 1), x1 = new Date(2000, 11, 31);
+    const x0 = new Date(2000, SEM.m0, 1), x1 = new Date(2000, SEM.m1, SEM.d1);
     const doy = d => new Date(2000, d.getMonth(), d.getDate());
     const X = d => L + (doy(d) - x0) / (x1 - x0) * (W - L - R);
     const cMin = Math.floor(Math.min(...todos, PARADA) - 5), cMax = Math.ceil(Math.max(...todos) + 1);
@@ -104,8 +113,9 @@
     let s = "";
     (cortes || []).forEach(([a, b], i) => {
       const da = new Date(a + "T00:00"), db = new Date(b + "T00:00");
-      if (db < new Date(da.getFullYear(), 6, 1)) return;           // fuera de jul–dic (abril 2024)
-      const xa = X(da < new Date(da.getFullYear(), 6, 1) ? new Date(2000, 6, 1) : da), xb = X(db);
+      const i0 = new Date(da.getFullYear(), SEM.m0, 1), i1 = new Date(da.getFullYear(), SEM.m1, SEM.d1);
+      if (db < i0 || da > i1) return;                              // fuera del semestre (p. ej. abril 2024 en jul–dic)
+      const xa = X(da < i0 ? i0 : da), xb = X(db > i1 ? i1 : db);
       s += `<rect x="${xa}" y="${T}" width="${xb - xa}" height="${H - T - B}" fill="${c.crit}" opacity=".08"/>`;
       s += `<text x="${xa + 6}" y="${T + 14}" ${F} font-size="11" font-weight="600" fill="${c.crit}">cortes de luz ${da.getFullYear()}</text>`;
     });
@@ -114,7 +124,7 @@
       s += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${c.line}"/>`;
       s += `<text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" ${FM} font-size="11" fill="${c.muted}">${f(v)}</text>`;
     }
-    for (let m = 6; m <= 11; m++) {
+    for (let m = SEM.m0; m <= SEM.m1; m++) {
       const d = new Date(2000, m, 1);
       s += `<line x1="${X(d)}" x2="${X(d)}" y1="${H - B}" y2="${H - B + 5}" stroke="${c.muted}"/>`;
       s += `<text x="${X(d) + 4}" y="${H - B + 19}" ${FM} font-size="11" fill="${c.muted}">${MON[m]}</text>`;
@@ -125,7 +135,7 @@
     return { s, X, Y, x1, doy, pl, c, F };
   }
   function serie26(hoy, y0) {
-    const s26 = serieAnio(y0, [6, 1], [11, 31]).filter(p => iso(p[0]) < iso(hoy));
+    const s26 = serieAnio(y0, [SEM.m0, 1], [SEM.m1, SEM.d1]).filter(p => iso(p[0]) < iso(hoy));
     s26.push([hoy, D.cota]);
     return s26;
   }
@@ -137,7 +147,8 @@
       s += g.pl(pj, g.c.water, 2, 'stroke-dasharray="4 4" opacity=".8"');
     }
     s += `<circle cx="${g.X(hoy)}" cy="${g.Y(D.cota)}" r="5.5" fill="${g.c.water}" stroke="${g.c.panel}" stroke-width="2"/>`;
-    s += `<text x="${g.X(hoy) - 10}" y="${g.Y(D.cota) - 10}" text-anchor="end" ${g.F} font-size="12" font-weight="700" fill="${g.c.water}">hoy ${f(D.cota, 1)}</text>`;
+    const izq = g.X(hoy) < 150;   // a inicio del semestre (1 ene / 1 jul) la etiqueta va a la derecha del punto, para que no se corte
+    s += `<text x="${g.X(hoy) + (izq ? 10 : -10)}" y="${g.Y(D.cota) - 10}" text-anchor="${izq ? "start" : "end"}" ${g.F} font-size="12" font-weight="700" fill="${g.c.water}">hoy ${f(D.cota, 1)}</text>`;
     return s;
   }
   const ley = (col, txt, tipo) => {
@@ -147,7 +158,7 @@
   const LEY_CORTE = "color-mix(in srgb,var(--crit) 15%,transparent)";
 
   function resumenAnio(y) {
-    const s = serieAnio(y, [6, 1], [11, 31]);
+    const s = serieAnio(y, [SEM.m0, 1], [SEM.m1, SEM.d1]);
     if (!s.length) return null;
     const min = s.reduce((a, b) => b[1] < a[1] ? b : a);
     return { s, min, bajo: s.filter(p => p[1] < PARADA).length };
@@ -155,6 +166,8 @@
 
   /* --- un año --- */
   function comparacionAnio(hoy, y0, y) {
+    // ¿algún corte de luz de ese año cae dentro del semestre que se muestra? (p. ej. 2023 en ene–jun: no)
+    const cortesSem = (CORTES[y] || []).some(([a, b]) => new Date(b + "T00:00") >= new Date(y, SEM.m0, 1) && new Date(a + "T00:00") <= new Date(y, SEM.m1, SEM.d1));
     $("cmpTbl").classList.remove("abierta");
     const cota = D.cota;
     const mismo = new Date(y, hoy.getMonth(), hoy.getDate());
@@ -163,14 +176,15 @@
     const hace = (d, n) => { const x = new Date(d); x.setDate(x.getDate() - n); return iso(x); };
     const r = resumenAnio(y);
     let igual = null;
-    for (const [d, v] of r.s) if (v <= cota) { igual = d; break; }
+    // "días de ventaja" solo tiene sentido en jul–dic, cuando Mazar va bajando; en ene–jun (recuperación) no se calcula
+    if (SEM.m0 === 6) for (const [d, v] of r.s) if (v <= cota) { igual = d; break; }
     const ventaja = igual ? Math.round((mismo - igual) / 86400000) : null;
 
-    $("cmpTit").textContent = `2026 vs. ${y}` + (CORTES[y] ? ", un año con cortes" : "");
+    $("cmpTit").textContent = `${y0} vs. ${y}` + (cortesSem ? ", un año con cortes" : "");
     let txt = `Hoy Mazar está <b>${f(Math.abs(cota - cy), 1)} m ${cota >= cy ? "más arriba" : "más abajo"}</b> que el mismo día de ${y}. `;
     if (igual && ventaja > 0) txt += `La cota de hoy es la que tenía el <b>${igual.getDate()} de ${MESL[igual.getMonth()]} de ${y}</b>: llevamos unos <b>${ventaja} días de ventaja</b>${ventaja >= 14 ? ` (unas ${Math.round(ventaja / 7)} semanas)` : ""}.`;
     else if (igual && ventaja < 0) txt += `En ${y} Mazar llegó a la cota de hoy recién el <b>${igual.getDate()} de ${MESL[igual.getMonth()]}</b>: este año vamos <b>${-ventaja} días adelantados</b> hacia el mínimo.`;
-    else if (!igual) txt += `En ${y} Mazar <b>nunca bajó a la cota de hoy</b> entre julio y diciembre: su mínimo fue ${f(r.min[1], 1)} m.`;
+    else if (!igual && SEM.m0 === 6) txt += `En ${y} Mazar <b>nunca bajó a la cota de hoy</b> ${SEM.largo}: su mínimo fue ${f(r.min[1], 1)} m.`;
     $("cmpTxt").innerHTML = txt;
 
     const filas = [
@@ -183,10 +197,10 @@
       filas.map(r => `<tr><td>${r[0]}</td><td class="n"><b>${r[1]}</b></td><td class="n">${r[2]}</td></tr>`).join("");
     const cortesTxt = CORTES_TXT[y] ? ` Los cortes de luz nacionales fueron ${CORTES_TXT[y]}.` : ` En ${y} no hubo cortes de luz nacionales.`;
     $("cmpNota").innerHTML = `En ${y} la cota llegó a <b>${f(r.min[1], 2)} m el ${r.min[0].getDate()} de ${MESL[r.min[0].getMonth()]}</b>` +
-      (r.bajo ? ` y pasó <b>${r.bajo} días</b> por debajo de 2.115 entre julio y diciembre.` : `; no bajó de 2.115 entre julio y diciembre.`) +
+      (r.bajo ? ` y pasó <b>${r.bajo} días</b> por debajo de 2.115 ${SEM.largo}.` : `; no bajó de 2.115 ${SEM.largo}.`) +
       cortesTxt + ` Cotas diarias de Celec Sur; la de hoy es la lectura de las ${String(hoy.getHours()).padStart(2, "0")}:00.`;
 
-    $("cmpLey").innerHTML = ley("var(--water)", y0) + ley("var(--water)", "proyección del simulador", "dash") + ley("var(--warn)", y) + (CORTES[y] ? ley(LEY_CORTE, `cortes de luz ${y}`, "caja") : "");
+    $("cmpLey").innerHTML = ley("var(--water)", y0) + ley("var(--water)", "proyección del simulador", "dash") + ley("var(--warn)", y) + (cortesSem ? ley(LEY_CORTE, `cortes de luz ${y}`, "caja") : "");
 
     const s26 = serie26(hoy, y0);
     const g = marco(r.s.map(p => p[1]).concat(s26.map(p => p[1])), CORTES[y]);
@@ -210,7 +224,7 @@
     anios.forEach(y => { R[y] = resumenAnio(y); });
     // franja: mínimo y máximo de cada día entre los años disponibles
     const banda = [];
-    for (let d = new Date(2001, 6, 1); d <= new Date(2001, 11, 31); d.setDate(d.getDate() + 1)) {
+    for (let d = new Date(2001, SEM.m0, 1); d <= new Date(2001, SEM.m1, SEM.d1); d.setDate(d.getDate() + 1)) {
       const vs = anios.map(y => { const v = hist(iso(new Date(y, d.getMonth(), d.getDate()))); return v && v.c; }).filter(Boolean);
       if (vs.length >= 3) { vs.sort((a, b) => a - b); banda.push([new Date(y0, d.getMonth(), d.getDate()), vs[0], vs[vs.length - 1], vs[Math.floor(vs.length / 2)]]); }
     }
@@ -220,7 +234,7 @@
     const prom = hoyD.reduce((a, p) => a + p[1], 0) / hoyD.length;
     const n = hoyD.length + 1, pos = masBajos.length + 1;
 
-    $("cmpTit").textContent = `2026 vs. ${anios[0]}–${anios[anios.length - 1]}`;
+    $("cmpTit").textContent = `${y0} vs. ${anios[0]}–${anios[anios.length - 1]}`;
     let txt = `Para un ${hoy.getDate()} de ${MESL[hoy.getMonth()]}, Mazar está hoy <b>${f(Math.abs(cota - prom), 1)} m ${cota >= prom ? "por encima" : "por debajo"} del promedio</b> de ${hoyD.length} años (${f(prom, 1)} m). `;
     if (!masBajos.length) txt += `<b>Es la cota más baja</b> para esta fecha desde ${anios[0]}.`;
     else txt += `Es la <b>${pos}.ª más baja de ${n}</b> para esta fecha: solo ${masBajos.length === 1 ? "estuvo más abajo" : "estuvieron más abajo"} <b>${masBajos.map(p => p[0]).join(", ")}</b>.`;
@@ -231,7 +245,7 @@
       const r = R[y], hc = hoyD.find(p => p[0] === y);
       return `<tr class="${k >= 5 ? "extra" : ""}"><td>${y}${CORTES[y] ? ' <span class="corte-pt" title="hubo cortes de luz"></span>' : ""}</td><td class="n">${hc ? f(hc[1], 1) : "–"}</td><td class="n">${f(r.min[1], 1)} <span class="muted">(${r.min[0].getDate()} ${MON[r.min[0].getMonth()]})</span></td><td class="n">${r.bajo || "–"}</td></tr>`;
     });
-    $("cmpTbl").innerHTML = `<tr><th>Año</th><th style="text-align:right">Cota el ${hoy.getDate()} ${MON[hoy.getMonth()]}</th><th style="text-align:right">Mínimo jul–dic</th><th style="text-align:right">Días bajo 2.115</th></tr>` +
+    $("cmpTbl").innerHTML = `<tr><th>Año</th><th style="text-align:right">Cota el ${hoy.getDate()} ${MON[hoy.getMonth()]}</th><th style="text-align:right">Mínimo ${SEM.txt}</th><th style="text-align:right">Días bajo 2.115</th></tr>` +
       `<tr class="hoy"><td><b>${y0}</b></td><td class="n"><b>${f(cota, 1)}</b></td><td class="n">–</td><td class="n">–</td></tr>` + filas.join("") +
       `<tr class="vermas"><td colspan="4"><button type="button" id="cmpVer">Ver los ${anios.length} años</button></td></tr>`;
     $("cmpTbl").classList.toggle("abierta", cmpTodas);
@@ -402,7 +416,7 @@
     try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redibujar); } catch (e) { }
     new MutationObserver(redibujar).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     mostrar(actual());
-    fetch("datos.json", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => { if (j && j.cota) { D = j; redibujar(); publicarEscenarios(); } }).catch(() => { });
+    fetch("datos.json", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => { if (j && j.cota) { D = j; rotuloAnio(); redibujar(); publicarEscenarios(); } }).catch(() => { });
     fetch("historial/celec_diario.json", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => { if (j) { HISTD = j; redibujar(); } }).catch(() => { });
     fetch("historial/celec_2010_2022.json").then(r => r.ok ? r.json() : null).then(j => { if (j) { HISTV = j; redibujar(); } }).catch(() => { });
   }
