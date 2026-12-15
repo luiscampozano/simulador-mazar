@@ -1,0 +1,68 @@
+{
+ "fecha": "2026-12-15",
+ "modelo": "gemini-4-argon",
+ "gasto_mes_usd": 1.592,
+ "lote": {
+  "nombre": "batches/gk1ysf7ck72rn7gyyntsf3xf6nhp7h4ynp6q",
+  "enviado": "2026-12-15T07:04-05:00",
+  "recogido": "2026-12-15T08:23-05:00",
+  "estado_lote": "BATCH_STATE_SUCCEEDED"
+ },
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "coca_desvio_25_desde_dia2",
+    "nombre": "Coca desvío al 75 % desde el día 2",
+    "hipotesis": "Mantener el río Coca igual al titular en los días 0–1, y atenuar su desvío al 85 % en el día 2 y al 75 % desde el día 3 corrige parte del pesimismo a 5–14 días sin perder acierto a 1 día.",
+    "promocion": "luis",
+    "por_que": "El marcador muestra un sesgo fuertemente pesimista del titular a mediano y largo plazo (−1,00 m a 5 días, −3,33 m a 7 días y −2,94 m a 14 días). Ayer entró coca_desvio_mitad_desde_dia2 (al 50 % desde el día 3); esta variante al 75 % desde el día 2 (suavizada al 85 % el día 2) mide una atenuación más prudente hacia el caudal de hoy sin afectar los plazos de 1 y 2 días.",
+    "codigo": "def c_coca_desvio_25_desde_dia2(P, ctx, mod):\n    s = ctx.get('serieCoca')\n    if not s:\n        return None\n    nueva = []\n    for i, x in enumerate(s):\n        if i <= 1:\n            nueva.append(x)\n        elif i == 2:\n            nueva.append(round(1.0 + 0.85 * (float(x) - 1.0), 4))\n        else:\n            nueva.append(round(1.0 + 0.75 * (float(x) - 1.0), 4))\n    if nueva == list(s):\n        return None\n    ctx['serieCoca'] = nueva\n    return P, ctx, {'serieCoca': nueva}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2128.88,
+     2127.19,
+     2125.91
+    ],
+    "candidato_1_7_14": [
+     2128.88,
+     2127.7,
+     2126.79
+    ],
+    "cambios_mod": [
+     "serieCoca"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "paute_bajada_mitad_desde_dia3",
+    "nombre": "Paute bajada a la mitad desde día 3",
+    "hipotesis": "Amortiguar a la mitad las caídas de caudal pronosticadas en la serie del Paute (< 1,0) a partir del día 3 reduce el fuerte sesgo pesimista de 5 a 14 días sin alterar la predicción de 1 a 3 días.",
+    "promocion": "luis",
+    "por_que": "Mientras a 1–3 días el titular tiene un sesgo levemente optimista (+0,25 m a 1 día, +0,23 m a 3 días), desde el día 5 se vuelve muy pesimista (−1,00 m a 5 días, −3,33 m a 7 días, −4,39 m a 10 días) porque la serie lluvia-caudal cae demasiado rápido en recesión. Frenar a la mitad las bajadas relativas a partir del índice 3 evita que el caudal proyectado se desplome en exceso a mediano plazo.",
+    "codigo": "def c_paute_bajada_mitad_desde_dia3(P, ctx, mod):\n    s = ctx.get('serieMazar')\n    if not s:\n        return None\n    nueva = []\n    cambio = False\n    for i, x in enumerate(s):\n        val = float(x)\n        if i >= 3 and val < 1.0:\n            nv = round(1.0 + 0.5 * (val - 1.0), 4)\n            if nv != val:\n                cambio = True\n            nueva.append(nv)\n        else:\n            nueva.append(x)\n    if not cambio:\n        return None\n    ctx['serieMazar'] = nueva\n    return P, ctx, {'serieMazar': nueva}"
+   },
+   "prueba": {
+    "ok": true,
+    "nota": "devuelve None con los datos de hoy (no aplica hoy)"
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "corrige_error_3_corto",
+    "nombre": "Corrige error (3) apagado en 12 h",
+    "hipotesis": "Corregir el error medio de las últimas 3 verificaciones a 1 día con una constante de apagado rápida (tau = 0,5 días) reduce el sesgo optimista de mañana (+24,9 cm) sin arrastrar sobrecorrección a 2 y 3 días.",
+    "promocion": "luis",
+    "por_que": "En las últimas 8 corridas (recientes_1d) el titular acumula un error positivo constante de +0,23 a +0,47 m (sesgo semanal +0,322 m y mediana 44,8 cm a 1 día). Los candidatos corrige_error_3 (tau = 1,0 d) y corrige_tendencia_3 sobrecorrigieron a 2 días; al apagar la inyección de caudal con tau = 0,5 días (~63 % del efecto concentrado en el día 0 y ~23 % en el día 1), se ataca el error a 1 día hacia la meta de 5 cm sin degradar los días siguientes.",
+    "codigo": "def c_corrige_error_3_corto(P, ctx, mod):\n    ac = mod.get('aciertos') or {}\n    rec = [x for x in (ac.get('recientes_1d') or []) if isinstance(x.get('err'), (int, float)) and x.get('obj_ts')]\n    if len(rec) < 3:\n        return None\n    rec = sorted(rec, key=lambda x: x['obj_ts'])[-3:]\n    e = sum(float(x['err']) for x in rec) / 3.0\n    if abs(e) < 0.02:\n        return None\n    c = mod.get('curva_mazar') or {'a': 3.6595, 'b': 0.12497}\n    dvdz = float(c['a']) + float(c['b']) * max(0.0, float(ctx['cota']) - 2115.0)\n    q0 = max(-50.0, min(50.0, -e * dvdz / 0.0864))\n    corr = [q0 * math.exp(-d / 0.5) for d in range(60)]\n    base = list(ctx.get('memoria') or [])\n    n = max(len(base), len(corr))\n    out = [round((float(base[i]) if i < len(base) else 0.0) + (corr[i] if i < len(corr) else 0.0), 2) for i in range(n)]\n    ctx['memoria'] = out\n    return P, ctx, {'memoria': out}"
+   },
+   "estado": "rechazada por validación: no se permite Lambda"
+  }
+ ],
+ "estado": "2 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-15-coca_desvio_25_desde_dia2"
+}
