@@ -7612,3 +7612,118 @@ _cand_3nov("sabado_mazar_ficha4", c_sabado_mazar_ficha4, "Sábado: Mazar = 68 % 
            "Solo corridas de viernes y sábado. En la corrida del viernes la base es el jueves (último laborable publicado); la retroprueba "
            "corresponde a la corrida del sábado. Factor de la ficha, CONGELADO 2026-12-14. Espera +2 % a 1 día (actúa 2 días por semana).",
            origen=_OR_C14D + " (investigador)")
+
+
+# ───────────── Auditor 15 dic: Gemini (lote del 15 dic) y comité 15 dic (revisor Claude independiente) ─────────────
+_OR_G15D = "Gemini 2026-12-15"
+
+
+def c_coca_desvio_25_desde_dia2(P, ctx, mod):
+    """Gemini 15 dic: la serie del río Coca conserva su desvío respecto de 1 en los días 0–1, el 85 % el día 2 y el 75 % desde el 3."""
+    s = ctx.get("serieCoca")
+    if not s or len(s) < 3:
+        return None
+    nueva = list(s)
+    for i in range(2, len(nueva)):
+        nueva[i] = round(1.0 + (0.85 if i == 2 else 0.75) * (float(s[i]) - 1.0), 4)
+    if max(abs(a - float(b)) for a, b in zip(nueva, s)) < 1e-4:
+        return None
+    ctx["serieCoca"] = nueva
+    return P, ctx, {"serieCoca": nueva}
+
+
+def c_paute_bajada_mitad_desde_dia3(P, ctx, mod):
+    """Gemini 15 dic: desde el día 3, las bajadas de la serie del Paute (valores < 1) quedan a la mitad: 1 + 0,5·(x − 1). Las
+    subidas no cambian. Si no hay bajadas desde el día 3, no corre."""
+    s = ctx.get("serieMazar")
+    if not s or len(s) < 4:
+        return None
+    nueva = [round(1.0 + 0.5 * (float(x) - 1.0), 4) if i >= 3 and float(x) < 1.0 else x for i, x in enumerate(s)]
+    if max(abs(float(a) - float(b)) for a, b in zip(nueva, s)) < 1e-4:
+        return None
+    ctx["serieMazar"] = nueva
+    return P, ctx, {"serieMazar": nueva}
+
+
+_SAA_COTA, _SAA_F = 2124.0, 0.79   # cota del comité; factor = mediana sábado ÷ media de 3 laborables (Celec 2023–12 dic 2026, 170 sábados con cota ≥ 2.124). CONGELADO 2026-12-15
+
+
+def c_sabado_agua_alta(P, ctx, mod):
+    """comite_20261215_2 (idea del comité 15 dic, mazar_noche_cortes): con la cota de la corrida ≥ 2.124 m, los sábados de los días
+    0–7 (no feriados) Mazar turbina 0,79 × la media Celec de los 3 últimos laborables publicados (sin feriado ni corte, hasta 12
+    días atrás) en vez de lo que deje el despacho del titular (el 12 dic, 0 MWh). Domingos, feriados y cota < 2.124 m = titular."""
+    ts = mod.get("_ts")
+    if not ts:
+        return None
+    cota = float(ctx.get("cota") or 0)
+    dias = [k for k in range(8) if (ctx.get("diaSemana0", 1) + k) % 7 == 6 and not _es_feriado_futuro(ctx, k)]
+    info = {"cota": round(cota, 2), "umbral_cota": _SAA_COTA}
+    sin_cambio = (P, ctx, dict(info, memoria=list(ctx.get("memoria") or []), dias_objetivo=[]))
+    if cota < _SAA_COTA or not dias:
+        return sin_cambio
+    manual = (_leer_json_lab("datos.json") or {}).get("manual") or {}
+    lab = _laborales_previos(_ts_dt(ts).date().isoformat(), manual, 3)
+    if len(lab) < 3:
+        return sin_cambio
+    mwh = _SAA_F * sum(float(x["maz"]) for _, x in lab) / 3.0
+    r = _fijar_mazar(ctx, mod, {k: mwh for k in dias})
+    if not r:
+        return None
+    m, det = r
+    return P, ctx, dict(info, memoria=m, mwh_sabado=round(mwh, 1), laborables=[d for d, _ in lab], dias_objetivo=det)
+
+
+_PMP_F, _PMP_DIAS = 0.5, 4   # parte del cambio de Mazar (titular − último día medido) que se conserva; días 0–3. CONGELADO 2026-12-15
+
+
+def c_paso_medio_paute_mazar(P, ctx, mod):
+    """leccion_20261215_2 (comité 15 dic, mazar_otros_embalses): los cambios del complejo Paute no pasan enteros a Mazar, porque
+    Molino y Sopladora absorben parte con Amaluza y los ríos intermedios. En los días 0–3, Mazar = MWh Celec del último día cerrado (≤ 3
+    días) + 0,5 × (MWh de Mazar del titular ese día − ese MWh), vía memoria con _fijar_mazar. Desde el día 4 = titular."""
+    ts = mod.get("_ts"); qt = mod.get("_tit_qt15_media"); k_mw = _kmz(ctx, mod)
+    if not ts or not qt or not k_mw:
+        return None
+    hoy = _ts_dt(ts).date()
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    d = max((x for x in cel if x < hoy.isoformat() and isinstance((cel[x] or {}).get("maz"), (int, float))), default=None)
+    if not d or d < (hoy - timedelta(days=3)).isoformat():
+        return None
+    ult = float(cel[d]["maz"])
+    obj = {k: ult + _PMP_F * (float(qt[k]) * k_mw * 24.0 - ult) for k in range(min(_PMP_DIAS, len(qt)))}
+    r = _fijar_mazar(ctx, mod, obj)
+    if not r:
+        return None
+    m, det = r
+    return P, ctx, {"memoria": m, "dia_celec": d, "mwh_celec": ult, "dias_objetivo": det}
+
+
+_cand_3nov("coca_desvio_25_desde_dia2", c_coca_desvio_25_desde_dia2, "Desvío del río Coca al 75 % desde el día 3 (85 % el día 2)",
+           "Gemini 15 dic (texto corregido por el revisor): media fuerza de coca_desvio_mitad_desde_dia2 (entró el 14 dic). A 1 día es "
+           "idéntico al titular (0 %): no puede pasar a titular, es solo medición de 5–14 días, donde está el pesimismo (sesgo del "
+           "marcador del 15 dic 14:00: −0,79 m a 5 días, −3,31 a 7, −3,48 a 14). Solo sube la cota si la serie del Coca va bajo 1; si va "
+           "sobre 1, la baja. Espera +1 % a 7 días.", origen=_OR_G15D)
+_cand_3nov("paute_bajada_mitad_desde_dia3", c_paute_bajada_mitad_desde_dia3, "Bajadas del caudal del Paute a la mitad desde el día 3",
+           "Gemini 15 dic (texto corregido por el revisor): solo corre si la serie del Paute baja de 1 desde el día 3 (el 15 dic no). A 1 "
+           "día es idéntico al titular (solo medición). La causa que daba Gemini (la serie cae demasiado rápido) no se sostiene: en los "
+           "días en que actuaría, el sesgo del caudal pasa de −1,3 a +8,2 m³/s a 7 días y el error medio de 13,5 a 18,2 (272 casos); si "
+           "mejora la cota será por compensar otro error. Retroprueba aproximada de cota: a 5 días 1,72 → 1,82 m, a 7 días 2,35 → 2,33, a "
+           "10 días 3,50 → 3,23 (las corridas se solapan: 22 días distintos a 7 días). Espera +1 % a 10 días, 0 % a 7 y posible pérdida a 5.", origen=_OR_G15D)
+_cand_3nov("sabado_agua_alta", c_sabado_agua_alta, "Sábado con la cota alta (≥ 2.124 m): Mazar = 79 % de la media de 3 laborables",
+           "comite_20261215_2 (idea del comité 15 dic, mazar_noche_cortes): el sábado 12 dic, con la cota en ~2.128 m, el titular dejó a "
+           "Mazar en 0 MWh y turbinó 1.071,8 (~0,57 m del error de +0,82 m; el comité decía 0,43). No hay una regla que fije 0: sale del "
+           "despacho (demanda − Coca − otras); aquí se reemplaza solo en sábados con cota ≥ 2.124 m. Ajuste del auditor: el comité pedía "
+           "la media entera de los 3 laborables, pero en 170 sábados con esa cota (Celec 2023–2026) el sábado hizo el 79 % (mediana; "
+           "inestable: 0,98 en 2023, 0,74 en 2025, 0,77 en 2026). El 12 dic habría puesto 701 MWh (error ~+0,44 m). Distinto de "
+           "sabado_mazar_ficha4 (68 % del último laborable, cualquier cota, solo días 0–1; en esos 170 sábados 657 MWh de error frente a "
+           "683 de esta). A 1 día solo cuentan las corridas del propio sábado (1 de 7 días); es sobre todo de 5–14 días. CONGELADO "
+           "2026-12-15. Espera +1 % a 1 día(s) y +2 % a 7 (el comité: +4 a 1).", origen="comité 2026-12-15 (comite_20261215_2)")
+_cand_3nov("paso_medio_paute_mazar", c_paso_medio_paute_mazar, "El cambio de Mazar frente a su último día medido, a la mitad (días 0–3)",
+           "leccion_20261215_2 (lección del comité 15 dic, mazar_otros_embalses): los cambios del complejo Paute no pasan enteros a la cota "
+           "porque Molino y Sopladora los absorben. Reparo del revisor: los dos ejemplos del comité (7 y 10 dic) no lo prueban; el titular "
+           "ya pasa a Mazar solo ~11–12 % del cambio de Paute, casi lo medido esos días, y el 7 dic Mazar hizo 606,5 MWh frente a 153 "
+           "supuestos. Lo que se prueba aquí: en los días 0–3 Mazar = último MWh Celec + 0,5 × (titular − ese MWh). Retroprueba EN MUESTRA "
+           "(desglose_vs_real, 14 nov–13 dic): MWh de Mazar del día siguiente 512 de error frente a 638 (30 casos) y 408 frente a 575 dos "
+           "días después (28); en cota, aproximado: −3 % a 1 día, +6 % a 2, −1,5 % a 3 y +2 % a 5. Con un coeficiente medido móvil de 21 "
+           "días (0,64–1, casi siempre ~1) no mejoraba (630 MWh); la mitad se eligió tras ver las dos opciones: es exploración. En fin de "
+           "semana pierde. Distinto de mazar_media_2d (promedio medido, sin el titular). CONGELADO 2026-12-15. Espera +0 % a 1 día(s) y "
+           "+3 % a 2.", origen="comité 2026-12-15 (leccion_20261215_2)")
