@@ -10,12 +10,26 @@ AREA = [-2.40, -79.10, -2.95, -78.45]   # N, O, S, E: cuenca alta del Paute hast
 CONJ = "cems-glofas-historical"
 
 
+VARIANTE = {}
+
+
 def pedir(c, anio, tipo, destino):
-    req = {"system_version": ["version_5_0"], "hydrological_model": ["lisflood"], "product_type": [tipo],
+    base = {"system_version": ["version_5_0"], "hydrological_model": ["lisflood"], "product_type": [tipo],
            "variable": "average_river_discharge_in_the_last_24_hours", "year": [str(anio)],
            "month": [f"{m:02d}" for m in range(1, 13)], "day": [f"{d:02d}" for d in range(1, 32)],
            "data_format": "netcdf", "download_format": "zip", "area": AREA}
-    c.retrieve(CONJ, req, target=destino)
+    variantes = [VARIANTE] if VARIANTE else [{"timespan": ["time_mean"]}, {"timespan": ["instantaneous"]}, {},
+                                             {"timespan": ["time_mean"], "data_format": "grib"}]
+    ultimo = None
+    for v in variantes:
+        req = dict(base); req.update(v)
+        try:
+            c.retrieve(CONJ, req, target=destino); VARIANTE.update(v); return
+        except Exception as e:
+            r = getattr(e, "response", None)
+            ultimo = f"{e} | {v} | {(r.text if r is not None else '')[:600]}"
+            print("  intento fallido:", ultimo, flush=True)
+    raise RuntimeError(ultimo)
 
 
 def a_csv(arch, anio):
@@ -26,8 +40,9 @@ def a_csv(arch, anio):
     else:
         shutil.copy(arch, os.path.join(tmp, "a.nc"))
     filas = []
-    for nc in glob.glob(os.path.join(tmp, "**", "*.nc"), recursive=True):
-        ds = xr.open_dataset(nc).load()
+    arch_all = [p for p in glob.glob(os.path.join(tmp, "**", "*"), recursive=True) if os.path.isfile(p) and not p.endswith(".idx")]
+    for nc in arch_all:
+        ds = (xr.open_dataset(nc, engine="cfgrib") if not nc.endswith(".nc") else xr.open_dataset(nc)).load()
         v = [k for k in ds.data_vars][0]
         tdim = "valid_time" if "valid_time" in ds.dims else "time"
         da = ds[v]

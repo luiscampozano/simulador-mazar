@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: glofas-prueba }
-      - run: python3 -m pip install --quiet ecmwf-datastores-client xarray netCDF4 numpy
+      - run: python3 -m pip install --quiet ecmwf-datastores-client xarray netCDF4 numpy cfgrib eccodes
       - timeout-minutes: 270
         env: { CDS_API_KEY: "${{ secrets.CDS_API_KEY }}" }
         run: python3 glofas_mazar.py 2010 2026 2>&1 | tee glofas/log.txt; true
