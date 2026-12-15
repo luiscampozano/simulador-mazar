@@ -52,6 +52,12 @@ jobs:
         timeout-minutes: 2
         run: python3 scripts/demanda_anual.py
 
+      - name: Caídas bruscas de demanda (solo registro; Luis 15 dic)
+        if: github.event_name != 'push'
+        continue-on-error: true
+        timeout-minutes: 1
+        run: python3 scripts/caidas_demanda.py
+
       - name: Guardar cambios
         if: github.event_name != 'push'
         run: |
