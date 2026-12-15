@@ -713,6 +713,51 @@ def factor_memoria_titular(aplicados):
     return f
 
 
+def c_coca_desvio_25_desde_dia2(P, ctx, mod):
+    s = ctx.get('serieCoca')
+    if not s:
+        return None
+    nueva = []
+    for i, x in enumerate(s):
+        if i <= 1:
+            nueva.append(x)
+        elif i == 2:
+            nueva.append(round(1.0 + 0.85 * (float(x) - 1.0), 4))
+        else:
+            nueva.append(round(1.0 + 0.75 * (float(x) - 1.0), 4))
+    if nueva == list(s):
+        return None
+    ctx['serieCoca'] = nueva
+    return P, ctx, {'serieCoca': nueva}
+
+
+CANDIDATOS["coca_desvio_25_desde_dia2"] = {"f": c_coca_desvio_25_desde_dia2, "promocion": "luis", "origen": "Gemini 2026-12-15", "nombre": "Coca desvío al 75 % desde el día 2", "hipotesis": "Mantener el río Coca igual al titular en los días 0–1, y atenuar su desvío al 85 % en el día 2 y al 75 % desde el día 3 corrige parte del pesimismo a 5–14 días sin perder acierto a 1 día."}
+
+
+def c_paute_bajada_mitad_desde_dia3(P, ctx, mod):
+    s = ctx.get('serieMazar')
+    if not s:
+        return None
+    nueva = []
+    cambio = False
+    for i, x in enumerate(s):
+        val = float(x)
+        if i >= 3 and val < 1.0:
+            nv = round(1.0 + 0.5 * (val - 1.0), 4)
+            if nv != val:
+                cambio = True
+            nueva.append(nv)
+        else:
+            nueva.append(x)
+    if not cambio:
+        return None
+    ctx['serieMazar'] = nueva
+    return P, ctx, {'serieMazar': nueva}
+
+
+CANDIDATOS["paute_bajada_mitad_desde_dia3"] = {"f": c_paute_bajada_mitad_desde_dia3, "promocion": "luis", "origen": "Gemini 2026-12-15", "nombre": "Paute bajada a la mitad desde día 3", "hipotesis": "Amortiguar a la mitad las caídas de caudal pronosticadas en la serie del Paute (< 1,0) a partir del día 3 reduce el fuerte sesgo pesimista de 5 a 14 días sin alterar la predicción de 1 a 3 días."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})
