@@ -7727,3 +7727,153 @@ _cand_3nov("paso_medio_paute_mazar", c_paso_medio_paute_mazar, "El cambio de Maz
            "días (0,64–1, casi siempre ~1) no mejoraba (630 MWh); la mitad se eligió tras ver las dos opciones: es exploración. En fin de "
            "semana pierde. Distinto de mazar_media_2d (promedio medido, sin el titular). CONGELADO 2026-12-15. Espera +0 % a 1 día(s) y "
            "+3 % a 2.", origen="comité 2026-12-15 (leccion_20261215_2)")
+
+
+# ───────────── Auditor 16 dic: cerebros de Mazar 16 dic (aprobación permanente de Luis, 7 nov) ─────────────
+_OR_C16D = "cerebro 2026-12-16 (aprobado por Luis)"
+_COMPLEJO_COCA = ("Coca Codo", "Paute", "Sopladora", "Mazar")
+
+
+def _acum_cenace(dia, h_max=24.0):
+    """Generación por central acumulada del día según el Cenace: [(horas medidas, {central: MWh})], de las corridas anteriores
+    (registro/generacion_hist.json) y de ésta (serie_cenace.json): todo ya publicado al correr. Solo puntos con horas ≤ h_max."""
+    pts = {}
+    for h, x in ((_leer_json_lab(F_GEN_HIST) or {}).get("plantas") or {}).get(dia) or []:
+        if isinstance(h, (int, float)) and isinstance(x, dict): pts[float(h)] = x
+    v = ((_leer_json_lab("serie_cenace.json") or {}).get("plantas") or {}).get(dia) or {}
+    if isinstance(v.get("horas"), (int, float)): pts[float(v["horas"])] = v
+    return [(h, x) for h, x in sorted(pts.items()) if 0 < h <= h_max and all(isinstance(x.get(c), (int, float)) for c in ("Coca Codo", "Paute", "Sopladora"))]
+
+
+def _mwh_hasta(pts, h, centrales):
+    """MWh acumulados de 00:00 a h (interpolado entre puntos medidos); None si h pasa del último punto."""
+    xs = [(0.0, 0.0)] + [(a, sum(float(x.get(c) or 0) for c in centrales)) for a, x in pts]
+    for (a, u), (b, v) in zip(xs, xs[1:]):
+        if a <= h <= b:
+            return u + (v - u) * (h - a) / (b - a)
+    return 0.0 if h == 0 else None
+
+
+def _hidro_media(desde, hasta):
+    """Media (MW) de la hidráulica del Cenace en tiempo real (medias horas de serie_cenace.json) en [desde, hasta); None si falta
+    más del 10 % de las medias horas."""
+    pts = (_leer_json_lab("serie_cenace.json") or {}).get("puntos") or {}
+    a, b = desde.strftime("%Y-%m-%dT%H:%M"), hasta.strftime("%Y-%m-%dT%H:%M")
+    v = [float(x["h"]) for k, x in pts.items() if a <= k < b and isinstance((x or {}).get("h"), (int, float))]
+    n = (hasta - desde).total_seconds() / 1800.0
+    return sum(v) / len(v) if n > 0 and len(v) >= 0.9 * n else None
+
+
+def _otras_tope(mw):
+    return int(max(500.0, min(2200.0, round(mw / 10.0) * 10)))     # mismo redondeo y tope que robot.py
+
+
+def _otras_madrugada(P, ctx, mod, calcular):
+    """Común a otras_ayer_cerrado y otras_24h_rodante: solo de 00:00 a 11:59 y mientras el Cenace de hoy tenga < 12 h (cuando el
+    robot usa el último día completo publicado); en las demás corridas, o si falta un dato, = titular."""
+    ts = mod.get("_ts")
+    if not ts or not isinstance(P.get("other"), (int, float)):
+        return None
+    t = _ts_dt(ts).replace(tzinfo=None); o0 = P["other"]
+    igual = (P, ctx, {"other": o0, "aplicado": False})
+    if t.hour >= 12:
+        return igual
+    cero = t.replace(hour=0, minute=0, second=0, microsecond=0)
+    hoy = _acum_cenace(cero.date().isoformat(), t.hour + t.minute / 60.0 + 1.5)
+    ayer = _acum_cenace((cero - timedelta(days=1)).date().isoformat())
+    h = hoy[-1][0] if hoy else 0.0
+    if h >= 12 or not ayer or ayer[-1][0] < 23.0:
+        return igual
+    mw = calcular(cero, h, hoy, ayer)
+    if mw is None:
+        return igual
+    P["other"] = _otras_tope(mw)
+    return P, ctx, {"other": P["other"], "aplicado": True, "other_titular": round(float(o0)), "horas_hoy": h}
+
+
+def c_otras_ayer_cerrado(P, ctx, mod):
+    """Líder de Mazar 16 dic ('otras_ayer_cerrado'): de 00:00 a 11:59, las 'otras' hidroeléctricas = media de AYER en tiempo real
+    (hidráulica − Coca Codo − Paute − Sopladora − Mazar, Cenace) si ayer tiene ≥ 23 h medidas, en vez del último día completo
+    del informe diario (hasta 3 días atrás). Las dos series del Cenace no se mezclan: todo sale de la de tiempo real."""
+    def f(cero, h, hoy, ayer):
+        hid = _hidro_media(cero - timedelta(days=1), cero - timedelta(hours=24.0 - ayer[-1][0]))
+        return None if hid is None else hid - _mwh_hasta(ayer, ayer[-1][0], _COMPLEJO_COCA) / ayer[-1][0]
+    return _otras_madrugada(P, ctx, mod, f)
+
+
+def c_otras_24h_rodante(P, ctx, mod):
+    """Investigador 16 dic ('otras_24h_rodante'): como otras_ayer_cerrado, pero con las últimas 24 h medidas (lo de hoy más lo de
+    ayer desde esa misma hora), para ver antes un cambio como el de Minas San Francisco (270 → 158 → 102 MW)."""
+    def f(cero, h, hoy, ayer):
+        ha = ayer[-1][0]
+        h1 = _hidro_media(cero - timedelta(days=1) + timedelta(hours=h), cero - timedelta(hours=24.0 - ha))
+        h2 = _hidro_media(cero, cero + timedelta(hours=h)) if h > 0 else 0.0
+        e1 = _mwh_hasta(ayer, h, _COMPLEJO_COCA)
+        if h1 is None or h2 is None or e1 is None:
+            return None
+        e = _mwh_hasta(ayer, ha, _COMPLEJO_COCA) - e1 + (_mwh_hasta(hoy, h, _COMPLEJO_COCA) if h > 0 else 0.0)
+        return (h1 * (ha - h) + h2 * h - e) / ha
+    return _otras_madrugada(P, ctx, mod, f)
+
+
+_MBF_MW, _MBF_H, _MBF_Q = 130.0, 20.0, 140.0   # retador 16 dic: umbral MW, horas de las últimas 24 y MW del bloque. CONGELADO 2026-12-16
+
+
+def c_mazar_bloque_fijo(P, ctx, mod):
+    """Retador de Mazar 16 dic ('mazar_bloque_fijo'): si Mazar (Cenace) generó ≥ 130 MW en ≥ 20 de las últimas 24 h medidas y sigue
+    encendido en el último tramo, se supone 140 MW hasta la medianoche y, el día calendario siguiente, el promedio entre 140 MW y lo
+    del titular. El día 0 del simulador son las próximas 24 h: se reparte por horas. Vía memoria con _fijar_mazar. Si no, = titular."""
+    ts = mod.get("_ts"); qt = mod.get("_tit_qt15_media"); k_mw = _kmz(ctx, mod)
+    if not ts or not qt or len(qt) < 2 or not k_mw:
+        return None
+    sin_cambio = (P, ctx, {"memoria": list(ctx.get("memoria") or []), "dias_objetivo": []})
+    t = _ts_dt(ts).replace(tzinfo=None); cero = t.replace(hour=0, minute=0, second=0, microsecond=0)
+    h_corr = t.hour + t.minute / 60.0
+    tramos = []                                                # (inicio, fin, MW) en horas desde las 00:00 de hoy
+    for des, pts in ((-24.0, _acum_cenace((cero - timedelta(days=1)).date().isoformat())),
+                     (0.0, _acum_cenace(cero.date().isoformat(), h_corr + 1.5))):
+        a, u = 0.0, 0.0
+        for b, x in pts:
+            v = float(x.get("Mazar") or 0)
+            tramos.append((des + a, des + b, (v - u) / (b - a))); a, u = b, v
+    if not tramos or h_corr - tramos[-1][1] > 3.0:             # sin Cenace reciente no se supone nada
+        return sin_cambio
+    fin = tramos[-1][1]
+    horas = sum(max(0.0, b - max(a, fin - 24.0)) for a, b, mw in tramos if mw >= _MBF_MW)
+    info = {"horas_bloque_24h": round(horas, 1), "ultimo_tramo_mw": round(tramos[-1][2], 1)}
+    if horas < _MBF_H or tramos[-1][2] < _MBF_MW:
+        return P, ctx, dict(info, memoria=list(ctx.get("memoria") or []), dias_objetivo=[])
+    resto = 24.0 - h_corr
+    tit = [float(q) * k_mw for q in qt[:2]]                    # MW medios de Mazar del titular en los días 0 y 1 del simulador
+    obj = {0: _MBF_Q * resto + (24.0 - resto) * (_MBF_Q + tit[0]) / 2.0,
+           1: resto * (_MBF_Q + tit[1]) / 2.0 + (24.0 - resto) * tit[1]}
+    r = _fijar_mazar(ctx, mod, obj)
+    if not r:
+        return None
+    m, det = r
+    return P, ctx, dict(info, memoria=m, dias_objetivo=det)
+
+
+_cand_3nov("otras_ayer_cerrado", c_otras_ayer_cerrado, "Otras hidroeléctricas de madrugada = las de ayer en tiempo real (00–11 h)",
+           "Líder de Mazar 16 dic: con menos de 12 h de datos del día, el robot carga las 'otras' del último día completo del informe diario "
+           "del Cenace (hasta 3 días atrás); el 15 dic cargó 1.760 MW y fueron ~1.560–1.590, parte de los +0,87 m de error. Aquí, ayer en "
+           "tiempo real (≥ 23 h). Retroprueba del auditor contra las 24 h siguientes (35 días, 11 nov–15 dic, 503 corridas de 00 a 11 h, con "
+           "los datos de cada hora): error de 'otras' 98 → 76 MW y gana 22 de 35 días (sin el 15 dic, el caso de la idea: 96 → 75, 21 de "
+           "34). La ventaja viene de noviembre: desde el 5 dic y sin el 15 no gana (47 → 49 MW, 5 de 10 días). Distinto de "
+           "otras_residuo_cenace_3d, que mezcla el informe diario (hidráulica 160–325 MW mayor) con la generación por central. En las corridas "
+           "de 12 a 23 h = titular. Leerla en las corridas de 00 a 11 h. CONGELADO 2026-12-16. Espera +2 % a 1 día(s) (el líder: +3).",
+           origen=_OR_C16D)
+_cand_3nov("otras_24h_rodante", c_otras_24h_rodante, "Otras hidroeléctricas de madrugada = últimas 24 h medidas (00–11 h)",
+           "Investigador 16 dic (error de +0,87 m de la corrida del 15 dic 05:00): igual que otras_ayer_cerrado pero con las últimas 24 h "
+           "medidas, que ven antes una caída como la de Minas San Francisco. Retroprueba del auditor (35 días, 503 corridas): error de "
+           "'otras' 98 → 67 MW, gana 22 de 35 días; sin el 15 dic (de él salió la idea) 96 → 66 (21 de 34) y desde el 5 dic 47 → 44 (5 de "
+           "10). Casi gemela de otras_ayer_cerrado: no contarlas como dos pruebas independientes. En las corridas de 12 a 23 h = titular. CONGELADO 2026-12-16. Espera "
+           "+2 % a 1 día(s).", origen=_OR_C16D + " (investigador)")
+_cand_3nov("mazar_bloque_fijo", c_mazar_bloque_fijo, "Mazar en bloque continuo: 140 MW hasta medianoche y la mitad del cambio al día siguiente",
+           "Retador de Mazar 16 dic: Mazar lleva encendido sin pausa a ~140 MW desde las 07:30 del 15 dic (unos 118 m³/s: ~1 m por día con la "
+           "entrada de hoy) y el titular carga 1.891 MWh. Si ≥ 130 MW en ≥ 20 de las últimas 24 h y sigue encendido: 140 MW hasta la "
+           "medianoche y al día siguiente el promedio con el titular. Distinto de mazar_noche_dia0 (retirado: ≥ 60 MW de madrugada × 24 h "
+           "cada día): solo actúa con un bloque continuo. Umbral sacado de UN caso (sesgo de selección declarado): el 15–16 dic no cuentan "
+           "como prueba. Desde el 5 nov solo se cumplió otro día, el 12 nov a las 08–09 h, y falló: Mazar bajó a ~70 MW enseguida. Si el "
+           "titular ya carga más de 140 MW, lo baja. _fijar_mazar suma ~0,1 m de más por día con el autoajuste en 0,8. CONGELADO 2026-12-16. Espera +2 % a 1 día(s); "
+           "actúa pocos días.", origen=_OR_C16D + " (retador)")
