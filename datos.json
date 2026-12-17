@@ -213,12 +213,13 @@
   "robot": {
     "ultima_lectura": "2026-12-16T18:00:00-05:00",
     "caudal_entrada_24h": 189,
-    "variacion_cota_24h": -1.11,
+    "variacion_cota_24h": null,
     "fuente": "generacioncsr.celec.gob.ec (mrid 30031 cota, 30538 caudal)",
     "fuentes": {
       "celec": {
-        "ok": true,
-        "lectura": "2026-12-16T18:00:00-05:00"
+        "ok": false,
+        "error": "<urlopen error timed out>",
+        "intento": "2026-12-16T19:11-05:00"
       },
       "cenace": {
         "ok": true,
@@ -230,7 +231,9 @@
         "ok": true
       },
       "celec_energia": {
-        "ok": true
+        "ok": false,
+        "error": "<urlopen error timed out>",
+        "intento": "2026-12-16T19:11-05:00"
       },
       "pronostico_caudal": {
         "ok": true
@@ -239,16 +242,16 @@
         "ok": true
       }
     },
-    "ultima_ejecucion": "2026-12-16T19:05-05:00",
+    "ultima_ejecucion": "2026-12-16T19:11-05:00",
     "registro": [
-      "Laboratorio: balance_crecida (30 días): residuo mediano -0.093 m; con crecida -0.095 m",
-      "Laboratorio: coca_rio_real empate (+0% a 1 día, 8 días), sin_autoajuste retirado, paute_sin_ajuste retirado, sin_memoria empate (-5% a 1 día, 8 días), corrige_error_3 retirado, corrige_error_6 retirado, corrige_error_6_lento retirado, sesgo_plazo_50 retirado, sesgo_plazo_100 retirado, autoajuste_completo retirado, coca_mitad empate (+0% a 1 día, 8 días), humedo_completo empate (-0% a 1 día, 8 días), demanda_real empate (-5% a 1 día, 8 días), demanda_real_mem sin datos, demanda_real_lluvia retirado, memoria_mitad empate (-2% a 1 día, 8 días), sin_memoria_paute_bruto empate (-5% a 1 día, 8 días), memoria_mitad_coca_real retirado, memoria_mitad_y_sesgo50_largo retirado (-2% a 1 día, 8 días), corrige_y_sesgo retirado, ajustes_completos retirado (-4% a 1 día, 8 días), sesgo_plazo_reciente retirado, sesgo_y_error6 retirado, ajustes_y_sesgo50 retirado (-10% a 1 día, 5 días), sesgo_plazo_75 retirado, coca_real_y_sesgo50 retirado, sesgo_reciente_7d pierde (-12% a 1 día, 8 días), demanda_real_y_sesgo50 pierde (-12% a 1 día, 8 días), tendencia_24h_mitad retirado, tendencia_y_sesgo50_largo retirado (-2% a 1 día, 8 días), sesgo_semana retirado, caudal_72h_mitad retirado, patron_hist_y_caudal72 retirado, nov_mas_lluvioso retirado, nov_mucho_mas_lluvioso retirado, corrige_tendencia_mitad retirado, patron_hist_y_tendencia_mitad retirado, patron_tend_mitad_sesgo50_largo retirado, dia_semana_suave_coca_real sin datos, tend_mitad_coca_dia2 empate (-1% a 1 día, 8 días), patron_hist_coca_dia2 empate (+2% a 1 día, 8 días), pht_mitad_coca_dia2 empate (-0% a 1 día, 8 días), otras_hidro_rios empate (-0% a 1 día, 8 días), reparto_reciente retirado, reparto_reciente_y_tendencia_mitad retirado, sin_autoajuste_coca_real empate (+3% a 1 día, 8 días), sin_autoajuste_sesgo50_largo retirado, recesion_paute_piso empate (+1% a 1 día, 8 días), demanda_tmax_dia retirado, reparto_y_recesion empate (+0% a 1 día, 7 días), memoria_mitad_coca_real_reparto retirado, lluvia_gye30 retirado, demanda_tmax_lluvia30 retirado, embalse_combinado retirado (-11% a 1 día, 8 días), intermedia_fija retirado, mazar_domingo_parado retirado, combinado_domingo_intermedia retirado, temporada_amazonia_seca retirado, temporada_c3s pierde (-25% a 1 día, 8 días), temporada_nino_coca retirado, zcit_sur_lluvia_paute retirado, agua_paute_alta retirado, escala_grande_ambas retirado, escala_grande_alguna_media retirado, combinado_coca_real retirado, semana_costa_lluviosa retirado, paute_guardian_dia0 retirado, memoria_mitad_coca_real_autoajuste_comp retirado, zcit_sur_con_oeste retirado, zcit_oeste_y_agua retirado, domingo_parado_base_laboral retirado, base_laboral_lunes retirado, entrada_noche_mazar0 pierde (-13% a 1 día, 8 días), tres_medidos retirado, memoria_mitad_coca_real_intermedia retirado, importacion_6h retirado (+0% a 1 día, 2 días), coca_crecida_historia retirado, mazar_media_2d retirado, balance_3_laborales empate (+6% a 1 día, 8 días), mazar_noche_dia0 retirado, paute_repone_importacion retirado, medido_dia0 pierde (-23% a 1 día, 8 días), sin_autoajuste_y_autoajuste_largo retirado, coca_mitad_autoajuste_comp_largo empate (+3% a 1 día, 8 días), agua_paute_con_viento empate (+0% a 1 día, 8 días), embalse_importacion retirado (-10% a 1 día, 8 días), memoria_mitad_sin_autoajuste_sesgo50_dia3 retirado (+0% a 1 día, 8 días), noche_y_domingo retirado (-15% a 1 día, 5 días), lluvia_viento_calor retirado, semana_mazar retirado, semana_mazar_sin_autoajuste retirado, sin_autoajuste_sesgo35_largo retirado, sin_autoajuste_coca_mitad empate (+3% a 1 día, 8 días), sin_autoajuste_coca_real_sesgo50_dia3 retirado, autoajuste_mitad retirado, coca_subida_medida empate (+0% a 1 día, 8 días), semana_mazar_coca_medida empate (-1% a 1 día, 8 días), mazar_noche_dia0_eta retirado, mazar_media_2d_eta listo (+15% a 1 día, 8 días), domingo_mazar_minimo retirado (+0% a 1 día, 3 días), coca_feriado empate (+0% a 1 día, 8 días), autoajuste_acotado_1 retirado, sin_autoajuste_coca_75_sesgo50_dia3 retirado, lunes_laboral_cenace retirado (+0% a 1 día, 7 días), subidas_medidas retirado (+0% a 1 día, 8 días), subidas_cero retirado (+1% a 1 día, 8 días), lideres_4 empate (-3% a 1 día, 8 días), autoajuste_acotado_1_sesgo50_largo retirado (-0% a 1 día, 6 días), sin_autoajuste_sesgo65_dia3 retirado, feriado_como_domingo retirado, feriado_domingo_coca_medida empate (-7% a 1 día, 8 días), calendario_medido empate (-0% a 1 día, 8 días), lideres_autoajuste_largo empate (-3% a 1 día, 8 días), corte_medido retirado, corte_medido_tend retirado, cortes_siguen_7d sin datos, coca_real_cortes_7d retirado, sin_autoajuste_cortes_7d sin datos, sin_autoajuste_sesgo50_dia5 retirado, puente_sabado_domingo retirado, rios_sin_embalse_cenace retirado (+0% a 1 día, 2 días), mazar_media_2d_eta_media empate (+8% a 1 día, 8 días), media2d_eta_autoajuste_largo listo (+11% a 1 día, 8 días), lunes_tras_puente_celec retirado (+0% a 1 día, 4 días), puente_completo retirado (+0% a 1 día, 2 días), semana_seca_medida retirado (+0% a 1 día, 6 días), sin_autoajuste_coca_dia7 retirado, otras_resto_sin_coca empate (-2% a 1 día, 8 días), tres_promesas retirado (-2% a 1 día, 4 días), mazar_proporcion_amaluza_baja retirado, otras_rios_anclado_6h retirado (+0% a 1 día, 1 días), termica_cenace_3d retirado, combo_amaluza_rios_termica retirado (+45% a 1 día, 1 días), ccs_por_regimen midiendo (-2% a 1 día, 6 días), eta_laboral_coca_dia3 retirado (+57% a 1 día, 2 días), coca_dia0_recesion_mediana retirado (+0% a 1 día, 2 días), mazar_proporcion_amaluza_1972 retirado (+0% a 1 día, 2 días), acotado_otras_sin_coca retirado (+0% a 1 día, 3 días), punta_restante_tarde retirado (+1% a 1 día, 3 días), sin_piso_2115 retirado (+0% a 1 día, 3 días), temporada_nino_paute retirado (+20% a 1 día, 4 días), temporada_nino_ambos retirado (+26% a 1 día, 4 días), sin_piso_paute_observado retirado (+0% a 1 día, 4 días), sin_piso_paute_entero empate (+0% a 1 día, 8 días), coca_real_desde_dia2 empate (+0% a 1 día, 8 días), cenace_filo_semana pierde (-20% a 1 día, 8 días), cenace_filo_ultimo pierde (-13% a 1 día, 8 días), sin_autoajuste_coca_desde_dia2 empate (+3% a 1 día, 8 días), memoria_mitad_coca_dia2 empate (-2% a 1 día, 8 días), mazar_cerca_critica empate (+0% a 1 día, 8 días), embalse_area045 retirado (-10% a 1 día, 8 días), fresca_lunes_coca2 empate (-3% a 1 día, 8 días), temporada_nino_paute_70 empeora a largo plazo (+21% a 1 día, 8 días), cuota_mazar_24h_cerca_critica retirado (+0% a 1 día, 7 días), reparto_amaluza_20d retirado (+4% a 1 día, 7 días), temporada_nino_coca_dic empeora a largo plazo (+31% a 1 día, 8 días), reparto_amaluza_coca_dia2 empate (+4% a 1 día, 8 días), reparto_amaluza_patron_coca_dia2 empate (+6% a 1 día, 8 días), piso_complejo_paute empate (+0% a 1 día, 8 días), filo_coca_subida_medida pierde (-20% a 1 día, 8 días), memoria_signo_alterno retirado (-4% a 1 día, 8 días), memoria_desde_dia3_coca_dia2 empate (-5% a 1 día, 8 días), memoria_25_coca_dia2 empate (-4% a 1 día, 8 días), sin_mem_sin_auto_coca_dia2 empate (-2% a 1 día, 8 días), sin_mem_coca_real empate (-5% a 1 día, 8 días), luis_20261202_recesion midiendo (+4% a 1 día, 5 días), luis_20261202_descuento empate (+1% a 1 día, 8 días), techo_complejo_paute empate (-0% a 1 día, 8 días), anterior empate (-6% a 1 día, 8 días), conversion_cota_baja sin datos, conversion_sin_autoajuste sin datos, sin_mem_otras_sin_coca empate (-7% a 1 día, 8 días), memoria_25_otras_sin_coca empate (-6% a 1 día, 8 días), patron_original empate (+2% a 1 día, 8 días), sin_mem_patron_orig empate (-4% a 1 día, 8 días), memoria_mitad_paute_descuento_largo empate (-2% a 1 día, 8 días), otras_tope_105 empate (+0% a 1 día, 8 días), respuesta_caudal_base midiendo (-2% a 1 día, 2 días), crecida_horaria pierde (-11% a 1 día, 8 días), finde_mazar_minimo_caudal_alto pierde (-12% a 1 día, 8 días), mazar_rearranque_por_subida empate (+0% a 1 día, 8 días), mazar_piso_laborable empate (+0% a 1 día, 8 días), sin_mem_paute_obs empate (-5% a 1 día, 8 días), mem_25_patron_orig empate (-1% a 1 día, 8 días), paute_descuento_largo empate (+0% a 1 día, 8 días), sin_mem_paute_descuento_largo empate (-5% a 1 día, 8 días), patron_orig_otras_tope_105 empate (+2% a 1 día, 8 días), recesion_humeda_lluvia empate (+0% a 1 día, 7 días), coca_tope_medido empate (+2% a 1 día, 7 días), paute_subida_mitad_coca_tope midiendo (+0% a 1 día, 6 días), mem_25_coca_mitad midiendo (-6% a 1 día, 6 días), sin_mem_paute_subida_mitad_coca_tope midiendo (-8% a 1 día, 6 días), mem_25_paute_subida_mitad_coca_tope midiendo (-4% a 1 día, 6 días), paute_observado_hasta_dia5 midiendo (-1% a 1 día, 3 días), ajuste_paute_cuenca_mojada midiendo (+0% a 1 día, 5 días), coca_desvio_mitad midiendo (-3% a 1 día, 5 días), sabado_tras_feriado midiendo (-0% a 1 día, 4 días), jubones_en_tope midiendo (+0% a 1 día, 4 días), paute_subida_50_desde_dia6 midiendo (+0% a 1 día, 3 días), mem_25_paute_obs_5d_subida50_d6 midiendo (-0% a 1 día, 3 días), mem_25_coca_desvio_25 midiendo (-2% a 1 día, 3 días), sin_mem_coca_desvio_25 midiendo (-1% a 1 día, 3 días), sin_mem_paute_obs_5d midiendo (+4% a 1 día, 2 días), coca_desvio_mitad_desde_dia2 midiendo (+0% a 1 día, 2 días), mem_25_coca_mitad_dia2 midiendo (+3% a 1 día, 2 días), recesion_rapida_pico90 midiendo (+0% a 1 día, 2 días), paute_obs_cuenca_mojada midiendo (+0% a 1 día, 2 días), otras_residuo_cenace_3d midiendo (-76% a 1 día, 2 días), sabado_mazar_ficha4 midiendo (+0% a 1 día, 2 días), coca_desvio_25_desde_dia2 midiendo (+0% a 1 día, 1 días), sabado_agua_alta midiendo (+0% a 1 día, 1 días), paso_medio_paute_mazar midiendo (-42% a 1 día, 1 días)",
-      "Número grande (trayectoria promedio de 47 corridas): zona crítica 21.5 días [16.9, 28.2], parada 22.6 días",
       "Sin la lluvia prevista: {'qin': 54, 'qout': 67, 'dias_critica': 47.1, 'dias_parada': 50.5, 'lluvia_extra_llego': 1.48, 'dias_observados': 15}",
       "Probabilidad de llegar a 2.115 en 7/14/30 días: con lluvia {'7': 0.0, '14': 0.105, '30': 0.632}, semana seca {'7': 0.053, '14': 0.263, '30': 0.789}",
       "Zona crítica (2.116): 21.14714873156144; ventana hasta None; mínimo {'t': 23.0, 'cota': 2115.0}",
       "Modelo: 22.2 días hasta 2.115 (rango 19.64418997683971–38.573883550988405); hoy -0.25 m/día",
-      "Verificación: 9 comparaciones nuevas; última a 1 día: dijo 2127.98 y fue 2127.34 (+0.64 m)"
+      "Verificación: no se pudieron leer las cotas horarias (<urlopen error timed out>)",
+      "Verificación: no se pudieron leer las cotas horarias (<urlopen error timed out>)",
+      "Verificación: no se pudieron leer las cotas horarias (<urlopen error timed out>)",
+      "Verificación: 0 comparaciones nuevas; última a 1 día: dijo 2127.98 y fue 2127.34 (+0.64 m)"
     ],
     "cortes_semana_medida": {
       "desde": "2026-12-06",
@@ -1269,9 +1272,9 @@
     "ajuste_info": {
       "factor": 0.8,
       "dias": 10,
-      "casos": 321,
-      "ratio_mediana": 0.472,
-      "nota": "la realidad bajó 0.47 veces lo predicho; se corrige 0.800 (con 10 días)"
+      "casos": 323,
+      "ratio_mediana": 0.478,
+      "nota": "la realidad bajó 0.48 veces lo predicho; se corrige 0.800 (con 10 días)"
     },
     "demanda": 4719.8,
     "demandaExtra": [
