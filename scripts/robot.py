@@ -2198,9 +2198,10 @@ def main():
             log(f"Coca Codo turbinado (Celec): {e}")
         try:
             RIO = coca_rio(ahora)
-            q24, g24 = rio_prom(RIO, ahora), ccs_prom(RIO, ahora)
+            # Auditor 17 dic: nombre propio (q24c); antes pisaba el q24 de Mazar y robot.caudal_entrada_24h salía con el río Coca (190 en vez de 53)
+            q24c, g24 = rio_prom(RIO, ahora), ccs_prom(RIO, ahora)
             ult = max(RIO) if RIO else None
-            if q24 and g24:
+            if q24c and g24:
                 try:
                     f_ccs, info_ccs = rendimiento_ccs(RIO, ahora.date())
                 except Exception as e:
@@ -2209,13 +2210,13 @@ def main():
                 log(f"Rendimiento de Coca Codo: {info_ccs.get('nota')}")
                 hoy["qCoca"] = int(clamp(round(g24 * f_ccs / 5), 80, 450))
                 hu = datetime.strptime(ult, "%Y-%m-%dT%H")
-                notas["coca"] = (f"Río Coca en Coca Codo Sinclair (Celec, cada hora): {q24:.0f} m³/s en promedio de 24 h; "
+                notas["coca"] = (f"Río Coca en Coca Codo Sinclair (Celec, cada hora): {q24c:.0f} m³/s en promedio de 24 h; "
                                  f"a las {hu:%H}:00 iba en {RIO[ult]:.0f} m³/s. Con ese río Coca Codo puede generar ~{g24:.0f} MW "
                                  f"(tope continuo 1.200 MW desde ~250 m³/s)" + (f"; Cenace midió {ccs_mw:.0f} MW de promedio hoy." if base else ".")
                                  + f" En el modelo equivale a {hoy['qCoca']} m³/s"
                                  + (f" (rendimiento aplicado {f_ccs * 100:.1f} %)." if f_ccs < 0.999 else "."))
                 fuentes["coca_rio"] = {"ok": True}
-                log(f"Río Coca real (Celec): 24 h {q24:.0f} m³/s, último {RIO[ult]:.0f} ({ult}); Coca Codo ~{g24:.0f} MW")
+                log(f"Río Coca real (Celec): 24 h {q24c:.0f} m³/s, último {RIO[ult]:.0f} ({ult}); Coca Codo ~{g24:.0f} MW")
         except Exception as e:
             fuentes["coca_rio"] = {"ok": False, "error": str(e)[:200]}
             log(f"Río Coca real (Celec): {e}")

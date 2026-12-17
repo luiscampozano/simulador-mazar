@@ -18,6 +18,9 @@ import gasto_gemini as GG
 EC = timezone(timedelta(hours=-5))
 MODELOS = ["gemini-4-argon", "gemini-3.8-flash"]
 PERMITIDOS = {"min", "max", "abs", "round", "len", "range", "list", "dict", "float", "int", "sum", "enumerate", "zip", "sorted", "math", "None", "True", "False", "isinstance", "all", "any", "bool", "tuple", "reversed"}
+# Auditor 17 dic: eran 6.000 tokens, que incluyen lo que Argon piensa (sospecha de por qué el lote llegó vacío el 16 y el 17; se confirma
+# con "fin" en la propuesta). Costo extra máximo en lote: US$ 0,05 al día; los topes del mes (gasto_gemini.py) no cambian.
+SALIDA_ARGON = 16000
 
 
 def leer(p, n=60000):
@@ -36,7 +39,7 @@ def gemini(texto):
         # auditor 22 nov: con Flash (por el tope) las respuestas del 20–22 nov llegaron cortadas a ~600 caracteres (el
         # razonamiento interno se come los 6.000 tokens de salida) → "respuesta sin JSON". Flash cobra poco por token.
         cuerpo = json.dumps({"contents": [{"role": "user", "parts": [{"text": texto}]}],
-                             "generationConfig": {"temperature": 0.6, "maxOutputTokens": 24000 if "flash" in m else 6000}}).encode()
+                             "generationConfig": {"temperature": 0.6, "maxOutputTokens": 24000 if "flash" in m else SALIDA_ARGON}}).encode()
         for i in range(3):
             if i: time.sleep(20 * i)
             try:
@@ -242,9 +245,15 @@ def recoger():
         rs = _respuestas(d); r0 = (rs[0] if rs else {}) or {}
         resp_obj = r0.get("response") or {}
         if resp_obj.get("usageMetadata"): GG.anotar("auditor_lote", p["modelo"], resp_obj["usageMetadata"], factor=0.5)
-        c0 = (resp_obj.get("candidates") or [{}])[0]
+        c0 = (resp_obj.get("candidates") or [{}])[0] or {}
         texto = "".join(x.get("text", "") for x in (c0.get("content") or {}).get("parts") or [])
         if r0.get("error"): extra["lote"]["error"] = r0["error"]
+        # Auditor 17 dic: el 16 y el 17 el lote terminó y se cobró pero llegó sin texto; se guarda por qué terminó y cuántos tokens usó
+        um = resp_obj.get("usageMetadata") or {}
+        extra["lote"].update({"fin": c0.get("finishReason"), "tokens": {k: um.get(k) for k in ("promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount")}})
+        if not texto:
+            mot = c0.get("finishReason") or (resp_obj.get("promptFeedback") or {}).get("blockReason") or "no lo dice"
+            extra["estado_extra"] = f"el lote terminó sin texto (motivo: {mot})"
         os.remove(F_LOTE); _procesar_seguro(p, texto or None, extra); return None
     if any(x in est for x in ("FAILED", "CANCELLED", "EXPIRED", "ERROR_CONSULTA")) or edad_h > 26:
         os.remove(F_LOTE)
@@ -276,7 +285,7 @@ def enviar():
     m = ms[0]
     cuerpo = {"batch": {"display_name": f"auditor-mazar-{hoy}", "input_config": {"requests": {"requests": [
         {"request": {"contents": [{"role": "user", "parts": [{"text": armar_texto()}]}],
-                     "generationConfig": {"temperature": 0.6, "maxOutputTokens": 24000 if "flash" in m else 6000}},
+                     "generationConfig": {"temperature": 0.6, "maxOutputTokens": 24000 if "flash" in m else SALIDA_ARGON}},
          "metadata": {"key": "auditor"}}]}}}}
     d = _api(f"models/{m}:batchGenerateContent", cuerpo)
     nombre = d.get("name") or _buscar(d, "name")

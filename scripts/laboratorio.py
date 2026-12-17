@@ -859,6 +859,8 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     except Exception as e: log(f"Laboratorio: lluvia_hasta_corrida no se guardó: {e}")
     try: _registrar_ciclo_noche_dia(ts, log)   # cerebro 8 dic: exceso de la madrugada frente al caudal diario (solo registro)
     except Exception as e: log(f"Laboratorio: ciclo_noche_dia no se guardó: {e}")
+    try: _registrar_reparto_amaluza_dia(ts, par, log)   # cerebro 17 dic: salida de Mazar por balance − modelo, junto a Amaluza (solo registro)
+    except Exception as e: log(f"Laboratorio: reparto_amaluza_dia no se guardó: {e}")
     reg = _leer(F_PRED, {"corridas": []})
     reg["corridas"] = [x for x in reg["corridas"] if x["ts"] != ts] + [
         {"ts": ts, "cota": datos["cota"], "tray": tray, "rasgos": _rasgos(P, ctx, mod, datos)}]
@@ -7877,3 +7879,123 @@ _cand_3nov("mazar_bloque_fijo", c_mazar_bloque_fijo, "Mazar en bloque continuo: 
            "como prueba. Desde el 5 nov solo se cumplió otro día, el 12 nov a las 08–09 h, y falló: Mazar bajó a ~70 MW enseguida. Si el "
            "titular ya carga más de 140 MW, lo baja. _fijar_mazar suma ~0,1 m de más por día con el autoajuste en 0,8. CONGELADO 2026-12-16. Espera +2 % a 1 día(s); "
            "actúa pocos días.", origen=_OR_C16D + " (retador)")
+
+
+# ───────────── Ideas de los cerebros del 17 dic (auditor 17 dic; aprobación permanente de Luis, 7 nov) ─────────────
+_OR_C17D = "cerebro 2026-12-17"
+_DAA_F = 0.65   # líder de Mazar 17 dic: domingo ÷ media de los 3 laborables previos (Celec, cota ≥ 2.124 m). CONGELADO 2026-12-17
+
+
+def c_domingo_agua_alta(P, ctx, mod):
+    """Líder de Mazar 17 dic ('domingo_agua_alta'): con la cota de la corrida ≥ 2.124 m, los domingos de los días 0–7 Mazar turbina
+    0,65 × la media Celec de los 3 últimos laborables publicados (sin feriado ni corte, hasta 12 días atrás), en vez de lo que deje el
+    despacho del titular. Ni piso ni cero. Sábados, feriados entre semana y cota < 2.124 m = titular. Vía memoria con _fijar_mazar."""
+    ts = mod.get("_ts")
+    if not ts:
+        return None
+    cota = float(ctx.get("cota") or 0)
+    dias = [k for k in range(8) if _es_domingo_futuro(ctx, k)]
+    info = {"cota": round(cota, 2), "umbral_cota": _SAA_COTA}
+    sin_cambio = (P, ctx, dict(info, memoria=list(ctx.get("memoria") or []), dias_objetivo=[]))
+    if cota < _SAA_COTA or not dias:
+        return sin_cambio
+    manual = (_leer_json_lab("datos.json") or {}).get("manual") or {}
+    lab = _laborales_previos(_ts_dt(ts).date().isoformat(), manual, 3)
+    if len(lab) < 3:
+        return sin_cambio
+    mwh = _DAA_F * sum(float(x["maz"]) for _, x in lab) / 3.0
+    r = _fijar_mazar(ctx, mod, {k: mwh for k in dias})
+    if not r:
+        return None
+    m, det = r
+    return P, ctx, dict(info, memoria=m, mwh_domingo=round(mwh, 1), laborables=[d for d, _ in lab], dias_objetivo=det)
+
+
+def c_finde_agua_alta(P, ctx, mod):
+    """Líder de Mazar 17 dic (combinación): sabado_agua_alta + domingo_agua_alta. Tocan días distintos: no se pisan."""
+    return _combinar(P, ctx, mod, c_sabado_agua_alta, c_domingo_agua_alta)
+
+
+def c_balance3_pht_coca_dia2(P, ctx, mod):
+    """Gemini Neon 17 dic (combo de doble horizonte): las piezas de balance_3_laborales y pht_mitad_coca_dia2. Primero el patrón semanal
+    histórico, para que el balance quite a los 3 laborables el MISMO patrón con que se simula (revisor 17 dic); después el balance, el
+    error reciente a media fuerza y el Coca real desde el día 2. Estricta: si falta una pieza, no corre."""
+    return _combinar(P, ctx, mod, c_patron_historico, c_balance_3_laborales, c_corrige_tendencia_mitad, _coca_real_desde_dia2)
+
+
+F_REPARTO_DIA = os.path.join(DIR, "reparto_amaluza_dia.json")
+
+
+def _registrar_reparto_amaluza_dia(ts, par, log=print):
+    """reparto_amaluza_dia (líder de Mazar 17 dic; solo registro): por cada día cerrado del Celec, (a) salida de Mazar por balance =
+    entrada − cambio de volumen de Mazar; (b) salida que da el modelo con el complejo Paute y la entrada REALES de ese día
+    (qt = (Paute − kms·β·q) ÷ (kmz + kms), como simular_py); faltante = a − b. Junto a él, el cambio de volumen de Amaluza (m³/s) y el
+    máximo de Sopladora (MW, Cenace). Separa el error de energía del de reparto. Reparo del retador: es balance de masa, no causa (la
+    correlación con Amaluza es en parte identidad). Decía también que se cancela en dos días: los datos no lo muestran (revisor 17 dic:
+    autocorrelación +0,06; es ruido casi independiente de un día a otro, se promedia pero no se compensa). Se guarda la media de 2 días."""
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    a, b = float(par["curva_mazar"]["a"]), float(par["curva_mazar"]["b"]); eta = float(par["eficiencia_mazar"])
+    kms, beta = float(par["k_molino_sopladora"]), float(par["beta_cuenca_intermedia"]); am_par = par["amaluza"]
+    vol = lambda c: a * (c - 2115.0) + b * (c - 2115.0) ** 2 / 2                                   # hm³
+    piso = float(am_par["piso"]); aa, ab = (float(x) for x in am_par["area"])
+    vam = lambda h: 0.0 if h <= piso else aa * (h - piso) + ab * ((h - 1971.0) ** 2 - (piso - 1971.0) ** 2) / 2   # = robot._vol_amaluza
+    hoy = str(ts)[:10]
+    ks = [d for d in sorted(cel) if d < hoy and all(isinstance((cel[d] or {}).get(x), (int, float)) for x in ("c", "q", "maz", "mol", "sop", "am"))]
+    previo = {f.get("dia"): f for f in (_leer(F_REPARTO_DIA, {}) or {}).get("dias") or []}
+    filas = []
+    for d0, d1 in list(zip(ks, ks[1:]))[-120:]:
+        if (datetime.fromisoformat(d1) - datetime.fromisoformat(d0)).days != 1:
+            continue
+        x0, x1 = cel[d0], cel[d1]
+        cm, amm = (float(x0["c"]) + float(x1["c"])) / 2, (float(x0["am"]) + float(x1["am"])) / 2
+        q, paute = float(x1["q"]), (float(x1["maz"]) + float(x1["mol"]) + float(x1["sop"])) / 24.0
+        kmz = 0.00981 * eta * max(20.0, cm - amm)
+        sal = q - (vol(float(x1["c"])) - vol(float(x0["c"]))) / 0.0864
+        mod_q = max(0.0, (paute - kms * beta * q) / (kmz + kms))
+        sop = (previo.get(d1) or {}).get("sopladora_max_mw")           # el Cenace por hora solo guarda ~4 días: lo ya visto no se pierde
+        u = [(0.0, 0.0)] + [(h, float(x.get("Sopladora") or 0)) for h, x in _acum_cenace(d1)]
+        mw = [(v1 - v0) / (h1 - h0) for (h0, v0), (h1, v1) in zip(u, u[1:]) if h1 - h0 >= 0.5]
+        if mw: sop = max([round(max(mw))] + ([sop] if isinstance(sop, (int, float)) else []))
+        filas.append({"dia": d1, "paute_mw": round(paute, 1), "q": round(q, 1), "am": round(float(x1["am"]), 2), "salida_balance": round(sal, 1),
+                      "salida_modelo": round(mod_q, 1), "faltante": round(sal - mod_q, 1),
+                      "amaluza_m3s": round((vam(float(x1["am"])) - vam(float(x0["am"]))) / 0.0864, 1), "sopladora_max_mw": sop})
+    for f0, f1 in zip(filas, filas[1:]):
+        if (datetime.fromisoformat(f1["dia"]) - datetime.fromisoformat(f0["dia"])).days == 1:
+            f1["faltante_2d"] = round((f0["faltante"] + f1["faltante"]) / 2, 1)
+    def _res(v):
+        if len(v) < 5: return None
+        x, y = [f["amaluza_m3s"] for f in v], [f["faltante"] for f in v]; mx, my = statistics.mean(x), statistics.mean(y)
+        sx = sum((i - mx) ** 2 for i in x); sy = sum((j - my) ** 2 for j in y)
+        dos = [f["faltante_2d"] for f in v if "faltante_2d" in f]
+        return {"dias": len(v), "faltante_medio": round(my, 1), "faltante_abs_medio": round(statistics.mean(abs(j) for j in y), 1),
+                "faltante_2d_abs_medio": round(statistics.mean(abs(j) for j in dos), 1) if dos else None,
+                "sin_amaluza_abs_medio": round(statistics.mean(abs(j - i) for i, j in zip(x, y)), 1),
+                "correlacion_con_amaluza": round(sum((i - mx) * (j - my) for i, j in zip(x, y)) / math.sqrt(sx * sy), 2) if sx > 0 and sy > 0 else None}
+    out = {"actualizado": ts, "que_es": "Salida de Mazar por balance menos la del modelo con complejo y entrada reales (m³/s), junto al cambio "
+           "de Amaluza. Solo registro (líder de Mazar 17 dic). Es balance de masa, no causa: ruido casi independiente de un día a otro. "
+           "faltante_2d = media de 2 días.", "resumen_30d": _res(filas[-30:]), "resumen_120d": _res(filas), "dias": filas}
+    _escribir(F_REPARTO_DIA, out, compacto=True)
+    log(f"Laboratorio: reparto_amaluza_dia (30 días): {out['resumen_30d']}")
+
+
+_cand_3nov("domingo_agua_alta", c_domingo_agua_alta, "Domingo con la cota alta (≥ 2.124 m): Mazar = 65 % de la media de 3 laborables",
+           "Líder de Mazar 17 dic: el titular carga el domingo 20 dic casi como un laborable (2.430 MWh en la corrida de las 05:00). Con cota ≥ 2.124 m, domingo de los días 0–7 = 0,65 × la media Celec de los 3 últimos laborables. Comprobación del "
+           "auditor (170 domingos 2023–2026 con esa cota): total del domingo ÷ total laborable 0,62 (mediana 0,54); error medio del MWh 740 "
+           "con 0,65, 713 con 0,50 y 1.073 con 1,00 (la media entera); suponer 0 daba 1.191. El líder contó 83 domingos y 0,65: se deja su "
+           "factor (minimiza el sesgo, no el error medio). Con la anticipación real el error sube a 768 a 4 días y 802 a 7, y la razón es inestable "
+           "(mediana 0,38 en 2025 y 0,63 en 2026). Los tres domingos recientes con esa cota dieron 0–42 % de la media (1 nov, 8 nov y 13 dic): "
+           "si sigue así, 0,65 se queda alto. Reparo de Gemini Neon: sube la cota cuando el titular ya va optimista a 1–3 días (+0,45 m a 1 día), y su "
+           "pariente finde_mazar_minimo_caudal_alto pierde (−12 % a 1 día); por eso se mide solo. Distinto de domingo_mazar_minimo "
+           "(retirado: piso). A 1 día solo cuentan las corridas del domingo. CONGELADO 2026-12-17. Espera +1 % a 3 día(s) (el líder: +2).",
+           origen=_OR_C17D)
+_cand_3nov("finde_agua_alta", c_finde_agua_alta, "Fin de semana con la cota alta: sábado 79 % y domingo 65 % de la media de 3 laborables",
+           "Líder de Mazar 17 dic (combinación que da por válida): sabado_agua_alta + domingo_agua_alta; tocan días distintos. Las dos suben la "
+           "cota si el titular carga más que eso y la bajan si carga menos. No es prueba independiente de sus piezas. CONGELADO 2026-12-17. "
+           "Espera +1 % a 3 día(s) y +2 % a 7.", origen=_OR_C17D)
+_cand_3nov("balance3_pht_coca_dia2", c_balance3_pht_coca_dia2, "Balance de 3 laborales + patrón histórico + error reciente + Coca real desde el día 2",
+           "Gemini Neon 17 dic (segunda revisión; 'combo de doble horizonte'): balance_3_laborales (+6,4 % a 1 día, +11,9 % a 7, +2,6 % a 14) y "
+           "pht_mitad_coca_dia2 (+6,1 %, +13,0 % y +16,5 %) van adelante en todos los plazos del marcador del 17 dic (a 1 día, "
+           "solo 8 días medidos: 'empate'); juntas atacarían el optimismo a "
+           "1–3 días y el pesimismo a 7–14. Ojo: elegidas mirando el marcador (sesgo de selección) y las dos tocan la demanda o el patrón del "
+           "Paute, así que las ganancias no se suman; además el error reciente se mide con el titular sin el cambio del balance: puede corregir dos "
+           "veces lo mismo. CONGELADO 2026-12-17. Espera +3 % a 1 día(s) y +8 % a 7.", origen=_OR_C17D + " (Gemini Neon)")
