@@ -3,7 +3,7 @@
 name: Clima · descargas públicas
 on:
   schedule:
-    - cron: "27 * * * *"      # instrumentos del mar + SYNOP. Cada hora (22 nov): GitHub se salta corridas y el SYNOP de las 07:00 se quedaba sin bajar; repo público, sin costo
+    - cron: "27,57 * * * *"   # cada 30 min desde el 18 dic (el privado usa estaciones ≤ 40 min y arranca a deshoras); instrumentos del mar + SYNOP. Cada hora (22 nov): GitHub se salta corridas y el SYNOP de las 07:00 se quedaba sin bajar; repo público, sin costo
     - cron: "57 13 * * *"     # El Niño a fondo (08:57 en Ecuador)
   workflow_dispatch:
     inputs:
@@ -27,7 +27,7 @@ jobs:
         id: q
         run: |
           c="${{ inputs.cual }}"; s="${{ github.event.schedule }}"
-          if [ "$c" = "instrumentos" ] || [ "$s" = "27 * * * *" ] || [ "$c" = "todo" ] || [ -z "$c$s" ]; then echo "ins=1" >> $GITHUB_OUTPUT; fi
+          if [ "$c" = "instrumentos" ] || [ "$s" = "27,57 * * * *" ] || [ "$c" = "todo" ] || [ -z "$c$s" ]; then echo "ins=1" >> $GITHUB_OUTPUT; fi
           if [ "$c" = "enso" ] || [ "$s" = "57 13 * * *" ] || [ "$c" = "todo" ]; then echo "enso=1" >> $GITHUB_OUTPUT; fi
       - name: Instrumentos del mar y SYNOP
         if: steps.q.outputs.ins == '1'
