@@ -45,14 +45,17 @@ def _guardar(nombre, d):
 
 
 def estaciones(ahora):
+    from concurrent.futures import ThreadPoolExecutor
     datos, fallas = {}, {}
     coords = list(PUNTOS.values()) + EXTRA
-    for la, lo in coords:
-        url = f"https://servicios.inamhi.gob.ec/wp-json/inamhi/v1/tiempo-real?lat={la}&lon={lo}"
-        if url in datos: continue
-        try: datos[url] = _json(url)
-        except Exception as e: fallas[url] = str(e)[:120]
-        time.sleep(1)
+    urls = list(dict.fromkeys(f"https://servicios.inamhi.gob.ec/wp-json/inamhi/v1/tiempo-real?lat={la}&lon={lo}" for la, lo in coords))
+    def uno(url):   # 4 a la vez (desde GitHub el Inamhi responde lento: en serie no alcanzaba el tiempo)
+        try: return url, _json(url, intentos=2), None
+        except Exception as e: return url, None, str(e)[:120]
+    with ThreadPoolExecutor(4) as ex:
+        for url, j, err in ex.map(uno, urls):
+            if j is not None: datos[url] = j
+            else: fallas[url] = err
     _guardar("estaciones.json.gz", {"generado": datetime.now(EC).isoformat(timespec="seconds"), "datos": datos, "fallas": fallas})
     print(f"Estaciones: {len(datos)}/{len(set(coords))} consultas")
 
