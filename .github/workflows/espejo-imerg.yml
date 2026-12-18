@@ -1,0 +1,29 @@
+# Espejo de la lluvia IMERG Early (NASA) recortada a Ecuador (Luis 18 dic): la baja GRATIS este repo público y el privado
+# (clima/goes_ir.py, calibración del satélite en sombra) la lee de aquí; si falta, la baja de la NASA como antes.
+name: Espejo IMERG cada hora
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: espejo-imerg, cancel-in-progress: false }
+jobs:
+  espejo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/espejo_goes.py
+            scripts/espejo_imerg.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q numpy requests
+      - name: Medias horas de IMERG de 4 a 15 h atrás
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
+        run: cd scripts && python espejo_imerg.py
