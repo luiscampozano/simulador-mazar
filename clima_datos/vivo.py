@@ -71,7 +71,26 @@ def pronosticos(ahora):
     print(f"Pronósticos: {len(datos)}/{len(MODELOS)} modelos")
 
 
+def subir():
+    """Reemplaza los .json.gz en la versión "descargas-clima" (API de GitHub, sin gh; Luis 18 dic: en el bucle de espejo-goes)."""
+    repo = os.environ.get("GITHUB_REPOSITORY", "luiscampozano/simulador-mazar"); api = f"https://api.github.com/repos/{repo}"
+    gh = requests.Session(); gh.headers.update({"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}", "Accept": "application/vnd.github+json"})
+    r = gh.get(f"{api}/releases/tags/descargas-clima", timeout=30); r.raise_for_status(); rel = r.json()
+    for f in sorted(os.listdir(OUT)):
+        if not f.endswith(".json.gz"): continue
+        for a in rel.get("assets") or []:
+            if a["name"] == f: gh.delete(f"{api}/releases/assets/{a['id']}", timeout=30)
+        with open(os.path.join(OUT, f), "rb") as fh:
+            u = gh.post(rel["upload_url"].split("{")[0], params={"name": f}, data=fh.read(),
+                        headers={"Content-Type": "application/octet-stream"}, timeout=60)
+        print(f"subido {f}: {u.status_code}")
+
+
 if __name__ == "__main__":
     ahora = datetime.now(EC)
-    estaciones(ahora)
-    if "--pronosticos" in sys.argv: pronosticos(ahora)
+    try: estaciones(ahora)
+    except Exception as e: print("estaciones falló:", str(e)[:120])
+    if "--pronosticos" in sys.argv:
+        try: pronosticos(ahora)
+        except Exception as e: print("pronósticos falló:", str(e)[:120])
+    if "--subir" in sys.argv: subir()
