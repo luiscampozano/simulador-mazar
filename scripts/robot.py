@@ -462,6 +462,21 @@ def serie_caudal_coca(dias=61):
     return out
 
 
+def suavizar_empalme(serie, umbral=0.15, dias=10):
+    """Luis 18 dic: GloFAS (Open-Meteo) empalma el pronóstico detallado (hasta ~día 15) con uno de largo plazo que sale
+    más bajo, y el río Coca "cae" de golpe (p. ej. 1,16 → 0,72 del día 15 al 16). Un río no hace eso: si entre los días
+    12 y 20 hay un salto > umbral (en logaritmo), se pasa del nivel de antes al de después en `dias` días."""
+    if not serie or len(serie) < 22: return serie
+    s = list(serie)
+    j = max(range(12, 21), key=lambda k: abs(math.log(max(s[k + 1], 1e-6) / max(s[k], 1e-6))))
+    if abs(math.log(max(s[j + 1], 1e-6) / max(s[j], 1e-6))) <= umbral: return serie
+    if min(s[j], s[j + 1]) <= 0: return serie
+    r = s[j] / s[j + 1]
+    for k in range(1, dias + 1):
+        if j + k < len(s): s[j + k] = round(s[j + k] * r ** (1 - k / dias), 4)
+    return s
+
+
 def perfil_py(kind, t, q0, target, serie):
     if kind == "auto" and serie and len(serie) > 1:
         i = min(len(serie) - 2, int(math.floor(t))); f = min(1.0, t - i)
@@ -1850,6 +1865,18 @@ def bloque_modelo(datos, hoy, ahora, fis, notas, fuentes):
     if not ctx.get("demandaExtra"):
         mod.pop("demandaExtra", None)   # sin titular que la use (o no se aplicó en esta corrida): la página no la lee
     diarios, cruce = simular_py(P, ctx, par)
+    try:   # SOMBRA (Luis 18 dic): empalme del río Coca suavizado; solo se registra, la página aún no lo usa
+        sc = ctx.get("serieCoca"); ss = suavizar_empalme(sc)
+        if sc and ss != sc:
+            zs0 = zona_critica_py(diarios, cruce, datos["cota"])
+            d_s, c_s = simular_py(P, dict(ctx, serieCoca=ss), par); zs1 = zona_critica_py(d_s, c_s, datos["cota"])
+            jj = next((k for k in range(len(sc)) if ss[k] != sc[k]), None)
+            mod["prueba_coca_suave"] = {"sin": zs0["entrada"] and round(zs0["entrada"], 1), "con": zs1["entrada"] and round(zs1["entrada"], 1), "dia_salto": jj}
+            log(f"Sombra río Coca suavizado: zona crítica en {mod['prueba_coca_suave']['con']} días (sin suavizar {mod['prueba_coca_suave']['sin']})")
+        else:
+            mod.pop("prueba_coca_suave", None)
+    except Exception as e:
+        log(f"Sombra río Coca suavizado: {e}")
     # Memoria de las corridas de las últimas 48 h: cada corrida suma un ladrillo a la proyección
     numero_corridas = None
     try:
