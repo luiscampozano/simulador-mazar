@@ -861,6 +861,8 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     except Exception as e: log(f"Laboratorio: ciclo_noche_dia no se guardó: {e}")
     try: _registrar_reparto_amaluza_dia(ts, par, log)   # cerebro 17 dic: salida de Mazar por balance − modelo, junto a Amaluza (solo registro)
     except Exception as e: log(f"Laboratorio: reparto_amaluza_dia no se guardó: {e}")
+    try: _registrar_molino_vivo_24h(ts, log)   # investigador 18 dic: Molino+Sopladora de 24 h vs su mediana, y Mazar del día siguiente (solo registro)
+    except Exception as e: log(f"Laboratorio: molino_vivo_24h no se guardó: {e}")
     reg = _leer(F_PRED, {"corridas": []})
     reg["corridas"] = [x for x in reg["corridas"] if x["ts"] != ts] + [
         {"ts": ts, "cota": datos["cota"], "tray": tray, "rasgos": _rasgos(P, ctx, mod, datos)}]
@@ -7999,3 +8001,126 @@ _cand_3nov("balance3_pht_coca_dia2", c_balance3_pht_coca_dia2, "Balance de 3 lab
            "1–3 días y el pesimismo a 7–14. Ojo: elegidas mirando el marcador (sesgo de selección) y las dos tocan la demanda o el patrón del "
            "Paute, así que las ganancias no se suman; además el error reciente se mide con el titular sin el cambio del balance: puede corregir dos "
            "veces lo mismo. CONGELADO 2026-12-17. Espera +3 % a 1 día(s) y +8 % a 7.", origen=_OR_C17D + " (Gemini Neon)")
+
+
+# ---------------------------------------------------------------- cerebros 18 dic (auditor 18 dic)
+_OR_C18D = "cerebro 2026-12-18"
+_RS_SUBE, _RS_MIN, _RS_LL0, _RS_LL1, _RS_FR = 1.20, 8.0, 8.0, 10.0, 0.25   # líder de Mazar 18 dic. CONGELADO 2026-12-18
+
+
+def c_rebote_seco_dia0(P, ctx, mod):
+    """Líder de Mazar 18 dic ('rebote_seco_dia0'): si el último día cerrado del Celec (de ayer o anteayer) subió ≥ 20 % y ≥ 8 m³/s
+    sobre el día anterior, con lluvia del Paute < 8 mm ese día y < 10 mm pronosticada para mañana (registro/paute_pronostico.json
+    de HOY, el mismo que usa el robot), la entrada de los días 0–1 = día previo + 25 % del salto (solo baja: mín con el titular).
+    Con wPaute a mano o sin el pronóstico de hoy no corre; si no se cumple la condición = titular."""
+    ts = mod.get("_ts"); s = ctx.get("serieMazar"); q0 = float(P.get("qMazar") or 0)
+    if not ts or not s or len(s) < 3 or q0 <= 0 or P.get("wPaute") != "auto":
+        return None
+    hoy = _ts_dt(ts).date()
+    serie = _q_celec_hasta(hoy.isoformat())
+    if len(serie) < 2 or serie[-1][0] < (hoy - timedelta(days=2)).isoformat():
+        return None
+    (d1, q1), (d2, q2) = serie[-2], serie[-1]
+    if (datetime.fromisoformat(d2) - datetime.fromisoformat(d1)).days != 1:
+        return None
+    pr = _leer_json_lab(F_PAUTE_PRON) or {}
+    if str(pr.get("generado") or "")[:10] != hoy.isoformat():
+        return None
+    por = dict(zip(pr.get("dias") or [], pr.get("lluvia_mm") or []))
+    l0, l1 = por.get(d2), por.get((hoy + timedelta(days=1)).isoformat())
+    if not isinstance(l0, (int, float)) or not isinstance(l1, (int, float)):
+        return None
+    meta = q1 + _RS_FR * (q2 - q1)
+    info = {"dia_salto": d2, "q_previo": round(q1, 1), "q_salto": round(q2, 1), "lluvia_dia_salto_mm": round(l0, 1),
+            "lluvia_manana_mm": round(l1, 1), "meta_m3s": round(meta, 1), "q_hoy_m3s": round(q0, 1)}
+    if not (q2 >= _RS_SUBE * q1 and q2 - q1 >= _RS_MIN and l0 < _RS_LL0 and l1 < _RS_LL1):
+        return P, ctx, dict(info, aplicado=False)
+    nueva = [float(x or 0) for x in s]
+    for d in (0, 1):
+        nueva[d] = round(min(nueva[d], meta / q0), 4)
+    if max(abs(a - float(b or 0)) for a, b in zip(nueva, s)) < 1e-4:
+        return P, ctx, dict(info, aplicado=False)
+    ctx["serieMazar"] = nueva
+    return P, ctx, dict(info, aplicado=True, serieMazar=nueva)
+
+
+def c_balance3_tend_coca_dia2(P, ctx, mod):
+    """Gemini Neon 18 dic (segunda revisión del reporte): balance_3_laborales + tend_mitad_coca_dia2 (error reciente a media fuerza
+    + Coca real desde el día 2), SIN el patrón histórico (eso lo distingue de balance3_pht_coca_dia2). Estricta."""
+    return _combinar(P, ctx, mod, c_balance_3_laborales, c_corrige_tendencia_mitad, _coca_real_desde_dia2)
+
+
+_cand_3nov("rebote_seco_dia0", c_rebote_seco_dia0, "Rebote seco de la entrada: días 0–1 = día previo + 25 % del salto",
+           "Líder de Mazar 18 dic: dos de dos rebotes secos se deshicieron (65→96→58 y 43→55→45 m³/s); el 17 dic el titular cargó 55 y "
+           "entraron 45 (≈ +0,17 m del error de +0,33 m a 1 día). Las crecidas que se sostuvieron (4–6 dic) traían 19–27 mm, que esta "
+           "condición deja fuera. Reparo de Gemini Neon: 5 umbrales sacados de solo 2 casos (sobreajuste); por eso se congelan tal cual y "
+           "se mide solo, y actúa pocos días (la mayoría de corridas = titular). Lluvia 'del día' = la del archivo del robot (Open-Meteo "
+           "de días pasados), no estaciones. CONGELADO 2026-12-18. Espera +1 % a 1 día(s) (el líder: +2).", origen=_OR_C18D)
+_cand_3nov("balance3_tend_coca_dia2", c_balance3_tend_coca_dia2, "Balance de 3 laborales + error reciente a media fuerza + Coca real desde el día 2",
+           "Gemini Neon 18 dic (segunda revisión del reporte de Mazar): balance_3_laborales (+10,1 % a 1 día, +12,6 % a 7, +4,1 % a 14 en "
+           "el marcador del 18 dic) y tend_mitad_coca_dia2 (+1,5 %, +14,0 %, +19,0 %) van adelante en todos los plazos; juntas atacarían el "
+           "optimismo a 1–3 días y el pesimismo a 7–14. Diferencia con balance3_pht_coca_dia2 (17 dic): sin el patrón semanal histórico. "
+           "Ojo: elegidas mirando el marcador (sesgo de selección); contra el titular actual balance_3_laborales pierde 7,8 % a 3 días; el error "
+           "reciente se mide con el titular sin el balance (puede corregir dos veces lo mismo). CONGELADO 2026-12-18. Espera +2 % a 1 día(s) y "
+           "+6 % a 7.", origen=_OR_C18D + " (Gemini Neon)")
+
+
+F_MOLINO_VIVO = os.path.join(DIR, "molino_vivo_24h.json")
+_MV_P90, _MV_Q = 6340.0, 60.0   # p90 del exceso diario (Molino+Sopladora − mediana de 30 días, Celec, 90 días al 17 dic); entrada < 60. CONGELADO 2026-12-18
+
+
+def _registrar_molino_vivo_24h(ts, log=print):
+    """molino_vivo_24h (investigador 18 dic; solo registro): energía de Molino + Sopladora de las últimas 24 h (Cenace por central,
+    registro/generacion.json: lo de hoy hasta la hora h + lo de ayer después de h) menos la mediana de los 30 últimos días cerrados
+    del Celec (mol + sop), junto con la entrada del último día cerrado. Hipótesis: con exceso > p90 (6.340 MWh, congelado) y entrada
+    < 60 m³/s, la salida de Mazar del día siguiente supera la del modelo (desglose_7d.json del titular, día 1, mazar_mwh_aprox).
+    Una fila por día: la primera corrida desde las 05:00 (la del desglose); se completa con el MWh real del Celec cuando llega."""
+    t = _ts_dt(ts); hoy = t.date().isoformat()
+    R = _leer(F_MOLINO_VIVO, {}) or {}
+    filas = {f["dia"]: f for f in (R.get("dias") or []) if isinstance(f, dict) and f.get("dia")}
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    if hoy not in filas and t.hour >= 5:
+        pl = (_leer_json_lab(os.path.join("registro", "generacion.json")) or {}).get("plantas") or {}
+        ayer = (t.date() - timedelta(days=1)).isoformat()
+        mp = lambda e: float(e.get("Paute") or 0) + float(e.get("Sopladora") or 0)
+        th, ya = pl.get(hoy) or [], pl.get(ayer) or []
+        if th and ya:
+            h, eh = th[-1]
+            ant = [x for x in ya if float(x[0]) <= float(h)]
+            hy, ey = ya[-1]
+            if float(hy) >= 23.0 and ant:
+                e24 = mp(eh) + (mp(ey) - mp(ant[-1][1])) * (24.0 - float(h)) / max(0.5, float(hy) - float(ant[-1][0]))
+                v = [float(cel[d]["mol"]) + float(cel[d]["sop"]) for d in sorted(cel) if d < hoy
+                     and all(isinstance((cel[d] or {}).get(k), (int, float)) for k in ("mol", "sop"))][-30:]
+                qs = _q_celec_hasta(hoy)
+                if len(v) >= 20 and qs:
+                    med = statistics.median(v); ex = e24 - med
+                    d7 = ((_leer_json_lab(os.path.join(DIR, "desglose_7d.json")) or {}).get(hoy)) or {}
+                    man = (t.date() + timedelta(days=1)).isoformat()
+                    mod1 = next((x.get("mazar_mwh_aprox") for x in d7.get("dias") or [] if x.get("fecha") == man), None)
+                    filas[hoy] = {"dia": hoy, "ts": ts, "horas_hoy": float(h), "e24_mwh": round(e24), "mediana30_mwh": round(med),
+                                  "exceso_mwh": round(ex), "q_cerrado": round(qs[-1][1], 1), "dia_q": qs[-1][0],
+                                  "senal": bool(ex > _MV_P90 and qs[-1][1] < _MV_Q), "maz_modelo_dia1_mwh": mod1}
+    for f in filas.values():
+        man = (datetime.fromisoformat(f["dia"]).date() + timedelta(days=1)).isoformat()
+        if not isinstance(f.get("maz_modelo_dia1_mwh"), (int, float)):   # revisor: si la fila se escribió antes del desglose del día
+            d7 = ((_leer_json_lab(os.path.join(DIR, "desglose_7d.json")) or {}).get(f["dia"])) or {}
+            f["maz_modelo_dia1_mwh"] = next((x.get("mazar_mwh_aprox") for x in d7.get("dias") or [] if x.get("fecha") == man), None)
+        x = (cel.get(man) or {}).get("maz")
+        if isinstance(x, (int, float)):
+            f["maz_real_dia1_mwh"] = round(float(x), 1)
+            if isinstance(f.get("maz_modelo_dia1_mwh"), (int, float)):
+                f["faltante_mwh"] = round(float(x) - float(f["maz_modelo_dia1_mwh"]))
+    L = sorted(filas.values(), key=lambda f: f["dia"])[-120:]
+    res = {}
+    for nom, sel in (("con_senal", True), ("sin_senal", False)):
+        z = [f["faltante_mwh"] for f in L if f.get("senal") is sel and isinstance(f.get("faltante_mwh"), (int, float))]
+        if z: res[nom] = {"dias": len(z), "faltante_medio_mwh": round(statistics.mean(z)), "faltante_mediano_mwh": round(statistics.median(z))}
+    _escribir(F_MOLINO_VIVO, {"actualizado": ts, "congelado": "2026-12-18", "p90_mwh": _MV_P90, "q_max": _MV_Q,
+                              "que_es": "Molino+Sopladora de las últimas 24 h (Cenace) menos su mediana de 30 días (Celec), con la entrada del "
+                              "último día cerrado; faltante = MWh real de Mazar del día siguiente − el del modelo (día 1 del desglose de las 05 h). "
+                              "Solo registro (investigador 18 dic). Hipótesis: con señal el faltante es positivo. Leer con ≥ 5 días con señal. Ojo (revisor): "
+                              "las 24 h son del Cenace y la mediana y el p90 del Celec; el 17 dic el Cenace dio 3 % menos (20.392 contra 21.068 MWh), "
+                              "así que la señal sale algo menos de lo que daría una sola fuente.",
+                              "resumen": res, "dias": L}, compacto=True)
+    log(f"Laboratorio: molino_vivo_24h: {len(L)} días; {res}")
