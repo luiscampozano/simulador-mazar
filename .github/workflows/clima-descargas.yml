@@ -33,6 +33,16 @@ jobs:
         if: steps.q.outputs.ins == '1'
         continue-on-error: true
         run: python3 clima_datos/instrumentos.py && (python3 clima_datos/synop.py || echo "SYNOP no disponible esta vez")
+      - name: Estaciones del Inamhi en vivo y pronósticos de 7 modelos para el repo privado (Luis 18 dic, ahorro de minutos)
+        if: steps.q.outputs.ins == '1'
+        continue-on-error: true
+        timeout-minutes: 8
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          pip install -q requests
+          python3 clima_datos/vivo.py --pronosticos
+          gh release view descargas-clima >/dev/null 2>&1 || gh release create descargas-clima --title "Descargas del clima (datos públicos, se reemplazan cada hora)" --notes "Respuestas tal cual del Inamhi (tiempo real) y Open-Meteo. Se reemplazan cada hora." --latest=false
+          gh release upload descargas-clima /tmp/vivo/*.json.gz --clobber
       - name: El Niño a fondo
         if: steps.q.outputs.enso == '1'
         continue-on-error: true
