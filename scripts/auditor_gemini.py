@@ -21,6 +21,15 @@ PERMITIDOS = {"min", "max", "abs", "round", "len", "range", "list", "dict", "flo
 # Auditor 17 dic: eran 6.000 tokens, que incluyen lo que Argon piensa (sospecha de por qué el lote llegó vacío el 16 y el 17; se confirma
 # con "fin" en la propuesta). Costo extra máximo en lote: US$ 0,05 al día; los topes del mes (gasto_gemini.py) no cambian.
 SALIDA_ARGON = 16000
+# Auditor 19 dic: los lotes del 18 y 19 llegaron vacíos con thoughtsTokenCount = 16000 (MAX_TOKENS): Argon gasta todo el límite
+# pensando. Se acota lo que piensa a la mitad, así quedan ≥ 8.000 tokens para el texto. El límite total y el costo máximo no cambian.
+PENSAR_ARGON = 8000
+
+
+def _config(m):
+    if "flash" in m:
+        return {"temperature": 0.6, "maxOutputTokens": 24000}
+    return {"temperature": 0.6, "maxOutputTokens": SALIDA_ARGON, "thinkingConfig": {"thinkingBudget": PENSAR_ARGON}}
 
 
 def leer(p, n=60000):
@@ -39,7 +48,7 @@ def gemini(texto):
         # auditor 22 nov: con Flash (por el tope) las respuestas del 20–22 nov llegaron cortadas a ~600 caracteres (el
         # razonamiento interno se come los 6.000 tokens de salida) → "respuesta sin JSON". Flash cobra poco por token.
         cuerpo = json.dumps({"contents": [{"role": "user", "parts": [{"text": texto}]}],
-                             "generationConfig": {"temperature": 0.6, "maxOutputTokens": 24000 if "flash" in m else SALIDA_ARGON}}).encode()
+                             "generationConfig": _config(m)}).encode()
         for i in range(3):
             if i: time.sleep(20 * i)
             try:
@@ -285,7 +294,7 @@ def enviar():
     m = ms[0]
     cuerpo = {"batch": {"display_name": f"auditor-mazar-{hoy}", "input_config": {"requests": {"requests": [
         {"request": {"contents": [{"role": "user", "parts": [{"text": armar_texto()}]}],
-                     "generationConfig": {"temperature": 0.6, "maxOutputTokens": 24000 if "flash" in m else SALIDA_ARGON}},
+                     "generationConfig": _config(m)},
          "metadata": {"key": "auditor"}}]}}}}
     d = _api(f"models/{m}:batchGenerateContent", cuerpo)
     nombre = d.get("name") or _buscar(d, "name")

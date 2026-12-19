@@ -863,6 +863,8 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     except Exception as e: log(f"Laboratorio: reparto_amaluza_dia no se guardó: {e}")
     try: _registrar_molino_vivo_24h(ts, log)   # investigador 18 dic: Molino+Sopladora de 24 h vs su mediana, y Mazar del día siguiente (solo registro)
     except Exception as e: log(f"Laboratorio: molino_vivo_24h no se guardó: {e}")
+    try: _registrar_promesa_lluvia_moderada(ts, log)   # cerebro 19 dic: lluvia moderada prometida tras una recesión (solo registro)
+    except Exception as e: log(f"Laboratorio: promesa_lluvia_moderada no se guardó: {e}")
     reg = _leer(F_PRED, {"corridas": []})
     reg["corridas"] = [x for x in reg["corridas"] if x["ts"] != ts] + [
         {"ts": ts, "cota": datos["cota"], "tray": tray, "rasgos": _rasgos(P, ctx, mod, datos)}]
@@ -8124,3 +8126,89 @@ def _registrar_molino_vivo_24h(ts, log=print):
                               "así que la señal sale algo menos de lo que daría una sola fuente.",
                               "resumen": res, "dias": L}, compacto=True)
     log(f"Laboratorio: molino_vivo_24h: {len(L)} días; {res}")
+
+
+# ---------------------------------------------------------------- Cerebros 19 dic (aprobación permanente de Luis, 7 nov)
+_OR_C19D = "cerebro 2026-12-19"
+_EFIC_076 = 0.76   # CONGELADO 2026-12-19: 27,5 MWh por m³/s·día a 2.126,6 m (Celec diario) en vez de ~30,1 con 0,84
+
+
+def c_eficiencia_mazar_076(P, ctx, mod):
+    """Idea 'kmz_27_5' del líder de Mazar (19 dic), ajustada con el reparo del retador y de Gemini Neon: en vez de una conversión
+    fija de 27,5 MWh por m³/s·día (que no cambia con la altura de caída), la eficiencia de Mazar del motor pasa de la calibrada
+    (~0,84) a 0,76 (congelado), así la conversión sigue dependiendo de la cota (kmz = 0,00981 · eta · (cota − Amaluza)). Solo en la
+    copia de los parámetros que usa la simulación de este candidato (ctx["_par"])."""
+    par = mod.get("_par")
+    if not par or not isinstance(par.get("eficiencia_mazar"), (int, float)):
+        return None
+    par2 = dict(ctx.get("_par") or par); par2["eficiencia_mazar"] = _EFIC_076
+    ctx["_par"] = par2
+    return P, ctx, {"eficiencia_mazar": _EFIC_076, "eficiencia_titular": round(float(par["eficiencia_mazar"]), 4)}
+
+
+def c_efic076_sin_autoajuste(P, ctx, mod):
+    """Combinación del líder 19 dic (kmz + autoajuste): eficiencia 0,76 + sin autoajuste. El retador mostró que en los próximos
+    14 días la pieza 'autoajuste_lejos_critica' (autoajuste = 1 con la cota ≥ 2.122 m) sería idéntica a quitar el autoajuste, así
+    que se usa c_sin_autoajuste (autoajuste = 1). Estricta."""
+    return _combinar(P, ctx, mod, c_eficiencia_mazar_076, c_sin_autoajuste)
+
+
+_cand_3nov("eficiencia_mazar_076", c_eficiencia_mazar_076, "Eficiencia de Mazar 0,76 (más agua por cada MWh, según la cota)",
+           "Líder de Mazar 19 dic ('kmz_27_5'): con el Celec diario (entrada, cota, MWh) Mazar convierte ~27,5 MWh por m³/s·día y el "
+           "motor ~30,1 a 2.126,6 m: falta ~0,11 m/día de bajada con Mazar alto. Reparo del retador y de Gemini Neon: una constante no "
+           "sirve cerca de 2.116 m, así que se baja la eficiencia (0,84 → 0,76, congelado) y la conversión sigue con la altura. Se "
+           "parece a conversion_cota_baja (solo bajo 2.125 m, resta a la entrada) pero actúa en todas las cotas y en el turbinado. "
+           "Riesgo: más pesimista a 7–14 días, donde el titular ya es pesimista (sesgo −2,2 m a 7 d). En el motor Mazar comparte "
+           "el turbinado con Molino y Sopladora, así que el efecto es menor que el del líder (prueba 19 dic 14:00: −1 cm a 1 día, −6 cm a "
+           "14). CONGELADO 2026-12-19. Espera +1 % a 1 día(s) (el líder: +5).", origen=_OR_C19D)
+_cand_3nov("efic076_sin_autoajuste", c_efic076_sin_autoajuste, "Eficiencia de Mazar 0,76 + sin autoajuste",
+           "Combinación del líder de Mazar 19 dic: el autoajuste podría estar tapando el mismo faltante de conversión y sumarlos lo "
+           "contaría dos veces; con el autoajuste en 1 se mide la conversión sola. La pieza 'autoajuste_lejos_critica' no entra: el "
+           "retador mostró que en 14 días la cota no baja de 2.122 m y sería igual a sin_autoajuste (ya medido y retirado). Gemini Neon "
+           "sugirió cruzarla con sin_autoajuste_coca_real. CONGELADO 2026-12-19. Espera +2 % a 1 día(s).", origen=_OR_C19D)
+
+
+F_PROMESA_MOD = os.path.join(DIR, "promesa_lluvia_moderada.json")
+_PLM_MIN, _PLM_MAX, _PLM_Q3 = 30.0, 60.0, 50.0   # mm en el Paute días 1–3 y media Celec de 3 días cerrados (m³/s). CONGELADO 2026-12-19
+
+
+def _registrar_promesa_lluvia_moderada(ts, log=print):
+    """promesa_lluvia_moderada (líder de Mazar 19 dic; solo registro): días en que el pronóstico del Paute de ESTA corrida promete
+    30–60 mm en los días 1–3 y la media Celec de los 3 últimos días cerrados es < 50 m³/s (lluvia moderada tras una recesión). Guarda
+    la entrada del titular de los días 1–3 (desglose_7d.json del día, corrida de las 05 h) y la real del Celec cuando llega. Una
+    fila por día (todas, con 'senal' True/False), para comparar."""
+    t = _ts_dt(ts); hoy = t.date()
+    R = _leer(F_PROMESA_MOD, {}) or {}
+    filas = {f["dia"]: f for f in (R.get("dias") or []) if isinstance(f, dict) and f.get("dia")}
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    d7 = ((_leer_json_lab(os.path.join(DIR, "desglose_7d.json")) or {}).get(hoy.isoformat())) or {}
+    if hoy.isoformat() not in filas and d7.get("dias") and d7.get("ts") == ts:
+        pr = _leer_json_lab(F_PAUTE_PRON) or {}
+        if str(pr.get("generado") or "")[:10] == hoy.isoformat():
+            por = dict(zip(pr.get("dias") or [], pr.get("lluvia_mm") or []))
+            ll = [por.get((hoy + timedelta(days=k)).isoformat()) for k in (1, 2, 3)]
+            qs = _q_celec_hasta(hoy.isoformat())[-3:]
+            if all(isinstance(x, (int, float)) for x in ll) and len(qs) == 3:
+                tot = float(sum(ll)); q3 = sum(q for _, q in qs) / 3.0
+                tit = {x.get("fecha"): x.get("q_entrada_m3s") for x in d7["dias"] if x.get("dia") in (1, 2, 3)}
+                filas[hoy.isoformat()] = {"dia": hoy.isoformat(), "ts": ts, "lluvia_1_3_mm": round(tot, 1), "q_celec_3d": round(q3, 1),
+                                          "senal": bool(_PLM_MIN <= tot <= _PLM_MAX and q3 < _PLM_Q3), "q_titular": tit}
+    for f in filas.values():
+        real = {d: round(float(cel[d]["q"]), 1) for d in (f.get("q_titular") or {})
+                if isinstance((cel.get(d) or {}).get("q"), (int, float))}
+        f["q_real"] = real
+        dif = [real[d] - float(v) for d, v in (f.get("q_titular") or {}).items() if d in real and isinstance(v, (int, float))]
+        if len(dif) == 3:
+            f["faltante_medio_m3s"] = round(sum(dif) / 3.0, 1)   # real − titular (positivo = llegó más de lo que suponía el titular)
+    L = sorted(filas.values(), key=lambda f: f["dia"])[-120:]
+    res = {}
+    for nom, sel in (("con_senal", True), ("sin_senal", False)):
+        z = [f["faltante_medio_m3s"] for f in L if f.get("senal") is sel and isinstance(f.get("faltante_medio_m3s"), (int, float))]
+        if z: res[nom] = {"dias": len(z), "faltante_medio_m3s": round(statistics.mean(z), 1), "faltante_mediano_m3s": round(statistics.median(z), 1)}
+    _escribir(F_PROMESA_MOD, {"actualizado": ts, "congelado": "2026-12-19", "lluvia_min_mm": _PLM_MIN, "lluvia_max_mm": _PLM_MAX,
+                              "q3_max_m3s": _PLM_Q3,
+                              "que_es": "Lluvia moderada prometida (30–60 mm en el Paute, días 1–3) tras una recesión (media Celec de 3 días < 50 "
+                              "m³/s): entrada del titular de los días 1–3 (corrida de las 05 h) contra la real del Celec. Solo registro (líder de "
+                              "Mazar 19 dic; responde al encargo del freno por régimen). Leer con ≥ 5 días con señal.",
+                              "resumen": res, "dias": L}, compacto=True)
+    log(f"Laboratorio: promesa_lluvia_moderada: {len(L)} días; {res}")
