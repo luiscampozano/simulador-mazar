@@ -1,8 +1,9 @@
-# 🔊 Pronóstico hablado por ciudad (Luis, 20 dic 2026): 2 veces al día. Lee los datos públicos de la página, graba con Piper
+# 🔊 Pronóstico hablado por ciudad (Luis, 20 dic 2026): 2 veces al día (+ 00:17 para cambiar de día). Lee los datos públicos de la página, graba con Piper
 # (voz es_MX-claude-high, Apache-2.0, gratis) y guarda los MP3 en la rama "voz" (un único commit que se reemplaza): NO toca main.
 name: Pronóstico hablado
 on:
   schedule:
+    - cron: "17 5 * * *"    # 00:17 Ecuador (que el audio de ayer no suene hoy)
     - cron: "17 11 * * *"   # 06:17 Ecuador
     - cron: "43 17 * * *"   # 12:43 Ecuador
   workflow_dispatch:
@@ -22,7 +23,8 @@ jobs:
         with: { path: /tmp/voz_modelo, key: piper-es_MX-claude-high-v1 }
       - name: Instalar Piper y la voz
         run: |
-          pip install -q piper-tts
+          pip install -q piper-tts==1.9.2
+          command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg)
           mkdir -p /tmp/voz_modelo && cd /tmp/voz_modelo
           U=https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high
           [ -s es_MX-claude-high.onnx ] || curl -sfL -o es_MX-claude-high.onnx "$U/es_MX-claude-high.onnx"

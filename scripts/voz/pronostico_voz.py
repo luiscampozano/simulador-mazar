@@ -31,6 +31,8 @@ def p5(v):
 
 
 def frase_prob(p):
+    if p < 10:
+        return "casi sin probabilidad de lluvia"
     if p >= 60:
         return f"lluvia probable, hasta {p} por ciento"
     if p >= 30:
@@ -83,7 +85,9 @@ def texto(c, H, horas, P, dias, ahora):
             ix = [i for i, n in enumerate(N) if n >= min(mx, 2)]
             cuando = dias_txt(ix, dias)
             if mx >= 2:
-                partes.append(f"Atención: {cuando}, {NIV[mx]}.")
+                pico = [i for i, n in enumerate(N) if n == mx]
+                extra = f", con más riesgo {dias_txt(pico, dias)}" if mx == 3 and len(pico) < len(ix) else ""
+                partes.append(f"Atención: {cuando}, {NIV[mx]}{extra}.")
             else:
                 partes.append(f"{cuando[:1].upper() + cuando[1:]}: atento a la lluvia.")
     partes.append("Puede cambiar. Siga los avisos oficiales del Inamhi y de la Secretaría de Gestión de Riesgos.")
@@ -96,13 +100,11 @@ def main():
     C, PB = leer("/d/c/clima.json"), leer("/d/c/prob.json")
     hor = C.get("horario") or {}
     gen = dt.datetime.fromisoformat(str(hor.get("generado", ""))[:16])
-    ahora = (dt.datetime.utcnow() - dt.timedelta(hours=5)).replace(microsecond=0)
+    ahora = dt.datetime.now(dt.timezone(dt.timedelta(hours=-5))).replace(tzinfo=None, microsecond=0)
     if (ahora - gen).total_seconds() > 8 * 3600:
         sys.exit(f"hora a hora viejo ({hor.get('generado')}): no se graba nada")
     horas, ciu = hor.get("horas") or [], hor.get("ciudades") or {}
-    dias = [dt.date.fromisoformat(d) for d in (PB.get("dias") or [])[:7]]
-    if dias and dias[0] != ahora.date():
-        dias = [d for d in dias if d >= ahora.date()][:7]
+    dias = [dt.date.fromisoformat(d) for d in (C.get("dias") or [])[:7]]   # los mismos días que usa la página (D.dias)
     indice = {"generado": ahora.strftime("%Y-%m-%dT%H:%M-05:00"), "voz": "Piper es_MX-claude-high (Apache-2.0)", "ciudades": {}}
     for c, H in ciu.items():
         t = texto(c, H, horas, (PB.get("ciudades") or {}).get(c), dias, ahora)
