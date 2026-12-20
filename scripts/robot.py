@@ -306,6 +306,13 @@ def pronostico(ahora):
             json.dump({"generado": ahora.isoformat(timespec="minutes"), "dias": p1["time"], "lluvia_mm": ll}, fo, separators=(",", ":"))
     except Exception:
         pass
+    try:   # laboratorio (investigador 20 dic, lluvia_coca_pron): lluvia diaria pronosticada en la cuenca del Coca (media de los 2
+        c1, c2 = locs[3]["daily"], locs[4]["daily"]   # puntos del Coca). Solo registro: no cambia lo publicado.
+        llc = [round(((a or 0) + (b or 0)) / 2, 1) for a, b in zip(c1["precipitation_sum"], c2["precipitation_sum"])]
+        with open(os.path.join("registro", "coca_pronostico.json"), "w", encoding="utf-8") as fo:
+            json.dump({"generado": ahora.isoformat(timespec="minutes"), "dias": c1["time"], "lluvia_mm": llc}, fo, separators=(",", ":"))
+    except Exception:
+        pass
 
     def cuenca(idx):
         pas, fut = [], []

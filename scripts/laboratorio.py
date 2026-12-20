@@ -865,6 +865,10 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     except Exception as e: log(f"Laboratorio: molino_vivo_24h no se guardó: {e}")
     try: _registrar_promesa_lluvia_moderada(ts, log)   # cerebro 19 dic: lluvia moderada prometida tras una recesión (solo registro)
     except Exception as e: log(f"Laboratorio: promesa_lluvia_moderada no se guardó: {e}")
+    try: _registrar_coca_desplaza_paute(ts, log)   # cerebro 20 dic: crecida del Coca que desplaza al Paute (solo registro)
+    except Exception as e: log(f"Laboratorio: coca_desplaza_paute no se guardó: {e}")
+    try: _registrar_lluvia_coca_pron(ts, log)   # investigador 20 dic: archivo del pronóstico de lluvia del Coca (solo registro)
+    except Exception as e: log(f"Laboratorio: lluvia_coca_pron no se guardó: {e}")
     reg = _leer(F_PRED, {"corridas": []})
     reg["corridas"] = [x for x in reg["corridas"] if x["ts"] != ts] + [
         {"ts": ts, "cota": datos["cota"], "tray": tray, "rasgos": _rasgos(P, ctx, mod, datos)}]
@@ -8212,3 +8216,138 @@ def _registrar_promesa_lluvia_moderada(ts, log=print):
                               "Mazar 19 dic; responde al encargo del freno por régimen). Leer con ≥ 5 días con señal.",
                               "resumen": res, "dias": L}, compacto=True)
     log(f"Laboratorio: promesa_lluvia_moderada: {len(L)} días; {res}")
+
+
+# ───────────── Auditor 20 dic: cerebros 20 dic (aprobación permanente de Luis, 7 nov; revisor Claude independiente) ─────────────
+_OR_C20D = "cerebro 2026-12-20"
+
+
+def c_reparto_patron_coca2_sin_auto(P, ctx, mod):
+    """Gemini Neon (segunda revisión del cerebro de Mazar, 20 dic): reparto_amaluza_patron_coca_dia2 + sin_autoajuste_coca_real.
+    Las dos traen el río Coca real, pero en formas distintas (desde el día 2 / desde el día 0): se queda la del primero (desde el día 2)
+    y del segundo solo la pieza que no se pisa, el autoajuste en 1. Estricta."""
+    return _combinar(P, ctx, mod, c_patron_historico, _coca_real_desde_dia2, c_reparto_amaluza_20d, c_sin_autoajuste)
+
+
+_cand_3nov("reparto_patron_coca2_sin_auto", c_reparto_patron_coca2_sin_auto,
+           "Patrón histórico + Coca real desde el día 2 + reparto de Amaluza + sin autoajuste",
+           "Gemini Neon 20 dic (revisión del cerebro de Mazar): tras el error de −1,30 m del 19 dic, los que ganan a 1, 7 y 14 días en el "
+           "marcador del 20 dic 06:00 son reparto_amaluza_patron_coca_dia2 (+8,9 / +10,1 / +26,2 %) y sin_autoajuste_coca_real (+6,9 / +14,8 / "
+           "+12,8 %); propone juntarlos. El Coca real va como en el primero (desde el día 2) y del segundo solo se toma el autoajuste en 1. "
+           "Ojo: elegidas mirando el marcador (sesgo de selección); el primero pierde contra el titular actual a 3 días (−26,8 %), y quitar el "
+           "autoajuste puede empeorarlo. Hoy, con la cota subiendo, es igual a reparto_amaluza_patron_coca_dia2 (el autoajuste solo multiplica "
+           "las bajadas): se separa cuando la cota baje. Distinto de sin_autoajuste_coca_desde_dia2 (sin patrón ni reparto). CONGELADO "
+           "2026-12-20. Espera +2 % a 1 día(s) contra el titular.", origen=_OR_C20D + " (Gemini Neon)")
+
+
+F_COCA_DESPLAZA = os.path.join(DIR, "coca_desplaza_paute.json")
+_CDP_MW, _CDP_X = 1000.0, 2.0   # Coca Codo medio de las últimas 6 h (Cenace, MW) y q24 / mediana de 7 días del río Coca. CONGELADO 2026-12-20
+
+
+def _mw_6h_cenace(planta, t, pl):
+    """MW medios de una central en las ~6 h anteriores a la corrida `t` (energía acumulada del Cenace por central, registro/generacion.json),
+    solo con horas ≤ la de la corrida; si hoy tiene menos de 6 h, completa con el final de ayer (día cerrado ≥ 23 h)."""
+    hoy, ayer = t.date().isoformat(), (t.date() - timedelta(days=1)).isoformat()
+    th = [x for x in (pl.get(hoy) or []) if float(x[0]) <= t.hour + t.minute / 60.0]
+    ya = pl.get(ayer) or []
+    try:
+        h, eh = (th[-1][0], float(th[-1][1][planta])) if th else (0.0, 0.0)
+        h = float(h)
+        if h >= 6.0:
+            ant = [x for x in th if float(x[0]) <= h - 6.0]
+            h0, e0 = (float(ant[-1][0]), float(ant[-1][1][planta])) if ant else (0.0, 0.0)
+            return (eh - e0) / max(0.5, h - h0), h
+        if not ya or float(ya[-1][0]) < 23.0:
+            return None, h
+        hy, ey = float(ya[-1][0]), float(ya[-1][1][planta])
+        corte = hy - (6.0 - h)
+        ant = [x for x in ya if float(x[0]) <= corte]
+        if not ant:
+            return None, h
+        ha, ea = float(ant[-1][0]), float(ant[-1][1][planta])
+        return (eh + ey - ea) / max(0.5, h + hy - ha), h
+    except Exception:
+        return None, None
+
+
+def _registrar_coca_desplaza_paute(ts, log=print):
+    """coca_desplaza_paute (líder de Mazar 20 dic; solo registro): una fila por día (primera corrida desde las 05 h, la del desglose).
+    Señal si Coca Codo promedia ≥ 1.000 MW en las últimas ~6 h (Cenace por central) y el q24 del río Coca es ≥ 2 × su mediana de 7 días
+    (registro/coca_rio.json, horas hasta la corrida; no usa la bandera 'crecida' del robot). Guarda el complejo Paute (MW) y el MWh de Mazar
+    del titular para los días 0–2 (desglose_7d.json) y, cuando llega el Celec diario, los reales: faltante = real − modelo."""
+    t = _ts_dt(ts); hoy = t.date()
+    R = _leer(F_COCA_DESPLAZA, {}) or {}
+    filas = {f["dia"]: f for f in (R.get("dias") or []) if isinstance(f, dict) and f.get("dia")}
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    d7 = ((_leer_json_lab(os.path.join(DIR, "desglose_7d.json")) or {}).get(hoy.isoformat())) or {}
+    if hoy.isoformat() not in filas and t.hour >= 5 and d7.get("dias") and d7.get("ts") == ts:
+        pl = (_leer_json_lab(os.path.join("registro", "generacion.json")) or {}).get("plantas") or {}
+        mw6, h = _mw_6h_cenace("Coca Codo", t, pl)
+        rio = _leer(os.path.join("registro", "coca_rio.json"), {}) or {}
+        lim = t.strftime("%Y-%m-%dT%H")
+        hs = [k for k in sorted(rio) if k <= lim and isinstance(rio[k], (int, float))]
+        v24, v7 = [rio[k] for k in hs[-24:]], [rio[k] for k in hs[-168:]]
+        if mw6 is not None and len(v24) >= 15 and len(v7) >= 100:
+            q24 = sum(v24) / len(v24); m7 = statistics.median(v7)
+            mod = {str(x.get("dia")): {"fecha": x.get("fecha"), "paute_mw": x.get("paute_mw"), "mazar_mwh": x.get("mazar_mwh_aprox"),
+                                       "coca_mw": x.get("coca_mw_aprox")} for x in d7["dias"] if x.get("dia") in (0, 1, 2)}
+            filas[hoy.isoformat()] = {"dia": hoy.isoformat(), "ts": ts, "coca_mw_6h": round(mw6), "horas_cenace": h, "q24": round(q24, 1),
+                                      "mediana7": round(m7, 1), "senal": bool(mw6 >= _CDP_MW and m7 > 0 and q24 >= _CDP_X * m7), "modelo": mod}
+    for f in filas.values():
+        for k, m in (f.get("modelo") or {}).items():
+            x = cel.get(m.get("fecha") or "") or {}
+            if all(isinstance(x.get(c), (int, float)) for c in ("maz", "mol", "sop")):
+                m["paute_mw_real"] = round((float(x["maz"]) + float(x["mol"]) + float(x["sop"])) / 24.0, 1)
+                m["mazar_mwh_real"] = round(float(x["maz"]), 1)
+                if isinstance(m.get("paute_mw"), (int, float)): m["faltante_paute_mw"] = round(m["paute_mw_real"] - float(m["paute_mw"]), 1)
+                if isinstance(m.get("mazar_mwh"), (int, float)): m["faltante_mazar_mwh"] = round(m["mazar_mwh_real"] - float(m["mazar_mwh"]))
+    L = sorted(filas.values(), key=lambda f: f["dia"])[-120:]
+    res = {}
+    for nom, sel in (("con_senal", True), ("sin_senal", False)):
+        for k in ("0", "1", "2"):
+            z = [f["modelo"][k]["faltante_paute_mw"] for f in L if f.get("senal") is sel
+                 and isinstance(((f.get("modelo") or {}).get(k) or {}).get("faltante_paute_mw"), (int, float))]
+            if z: res.setdefault(nom, {})["dia" + k] = {"dias": len(z), "faltante_paute_medio_mw": round(statistics.mean(z), 1)}
+    _escribir(F_COCA_DESPLAZA, {"actualizado": ts, "congelado": "2026-12-20", "coca_mw_min": _CDP_MW, "q24_sobre_mediana7": _CDP_X,
+                                "que_es": "Crecida del Coca que desplaza al Paute: con Coca Codo ≥ 1.000 MW (6 h, Cenace) y el río Coca ≥ 2 × su "
+                                "mediana de 7 días, complejo Paute y Mazar del titular (días 0–2, desglose de las 05 h) contra lo real del Celec. "
+                                "Solo registro (líder de Mazar 20 dic; paute_techo_coca_alto falló 15 de 20 días). Leer con ≥ 5 días con señal.",
+                                "resumen": res, "dias": L}, compacto=True)
+    log(f"Laboratorio: coca_desplaza_paute: {len(L)} días; {res}")
+
+
+F_COCA_PRON = os.path.join("registro", "coca_pronostico.json")   # lo escribe robot.py (pronostico()) antes del laboratorio
+F_LLUVIA_COCA = os.path.join(DIR, "lluvia_coca_pron.json")
+
+
+def _registrar_lluvia_coca_pron(ts, log=print):
+    """lluvia_coca_pron (investigador 20 dic; solo registro): archivo sin datos del futuro del pronóstico de lluvia de la cuenca del Coca
+    (Open-Meteo, media de los 2 puntos del Coca) para los días 0–3, con su hora de emisión: una fila por día (primera corrida desde las
+    05 h). Se completa con el Coca Codo (Celec diario no lo trae: Cenace por central, día cerrado) y el MWh de Mazar del día +1. Sirve
+    para fijar después, sin mirar el futuro, el tercil alto de la lluvia del día +1 (idea 'lluvia_coca_pron_finde')."""
+    t = _ts_dt(ts); hoy = t.date()
+    R = _leer(F_LLUVIA_COCA, {}) or {}
+    filas = {f["dia"]: f for f in (R.get("dias") or []) if isinstance(f, dict) and f.get("dia")}
+    if hoy.isoformat() not in filas and t.hour >= 5:
+        pr = _leer_json_lab(F_COCA_PRON) or {}
+        if str(pr.get("generado") or "")[:10] == hoy.isoformat():
+            por = dict(zip(pr.get("dias") or [], pr.get("lluvia_mm") or []))
+            ll = {str(k): por.get((hoy + timedelta(days=k)).isoformat()) for k in range(4)}
+            if isinstance(ll["1"], (int, float)):
+                filas[hoy.isoformat()] = {"dia": hoy.isoformat(), "ts": ts, "emitido": pr.get("generado"), "lluvia_mm": ll,
+                                          "dia_semana_1": (hoy + timedelta(days=1)).isoweekday()}
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    pl = (_leer_json_lab(F_GEN_HIST) or {}).get("plantas") or {}   # revisor: el histórico (generacion.json solo guarda ~4 días)
+    for f in filas.values():
+        man = (datetime.fromisoformat(f["dia"]).date() + timedelta(days=1)).isoformat()
+        x = (cel.get(man) or {}).get("maz")
+        if isinstance(x, (int, float)): f["mazar_mwh_real_1"] = round(float(x), 1)
+        s = pl.get(man) or []
+        if s and float(s[-1][0]) >= 23.0 and isinstance((s[-1][1] or {}).get("Coca Codo"), (int, float)):
+            f["coca_mw_real_1"] = round(float(s[-1][1]["Coca Codo"]) / float(s[-1][0]))
+    L = sorted(filas.values(), key=lambda f: f["dia"])[-200:]
+    _escribir(F_LLUVIA_COCA, {"actualizado": ts, "congelado": "2026-12-20",
+                              "que_es": "Pronóstico de lluvia de la cuenca del Coca (días 0–3) tal como estaba en la primera corrida desde las 05 h, "
+                              "con Coca Codo (Cenace) y Mazar (Celec) reales del día +1. Solo registro (investigador 20 dic). Con ≥ 30 días se "
+                              "fija el tercil alto sin mirar el futuro y se arma el candidato.", "dias": L}, compacto=True)
+    log(f"Laboratorio: lluvia_coca_pron: {len(L)} días")
