@@ -68,6 +68,9 @@ jobs:
         continue-on-error: true
         timeout-minutes: 40
         run: |
+          # Luis 19 dic: totales de PARDIG (pasó su prueba en sombra); si PARDIG no tiene el día completo, el video sale como antes
+          pip install -q zarr fsspec aiohttp && timeout 600 python scripts/videos/acumulada_pardig.py "$DIA" /tmp/vp || echo "sin PARDIG: video con la estimación del satélite"
+          if [ -s /tmp/vp/acumulada.json ] && [ -s /tmp/vp/pagina.html ]; then export DATOS_LOCAL=/tmp/vp/acumulada.json PAGINA_LOCAL=/tmp/vp/pagina.html; fi
           cd scripts/videos && npm install --no-audit --no-fund --loglevel=error --no-save playwright@1.48.2 && npx playwright install --with-deps chromium
           for i in 1 2 3 4; do   # si la bitácora de las 06:25 se atrasó, la página aún muestra otro día: esperar y reintentar
             node video_3d.js "$GITHUB_WORKSPACE/salida_videos" && exit 0
