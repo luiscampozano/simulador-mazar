@@ -1,0 +1,16 @@
+# Prueba manual de acceso a WeatherNext 3 (Luis, 20 dic 2026). No imprime valores del pronóstico.
+name: WeatherNext prueba
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  prueba:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: scripts/weathernext }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q google-cloud-bigquery
+      - run: python scripts/weathernext/prueba_acceso.py
+        env: { GCP_WEATHERNEXT_KEY: "${{ secrets.GCP_WEATHERNEXT_KEY }}" }
