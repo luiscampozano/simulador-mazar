@@ -1,0 +1,14 @@
+# Índice El Niño relativo (Luis, 21 dic 2026): baja los índices públicos de la NOAA CPC (ONI y ONI relativo) y los imprime.
+name: ENSO relativo datos
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  bajar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          for u in https://www.cpc.ncep.noaa.gov/data/indices/RONI.ascii.txt https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt https://www.cpc.ncep.noaa.gov/data/indices/ersst5.nino.mth.91-20.ascii https://www.cpc.ncep.noaa.gov/data/indices/sstoi.indices; do
+            n=$(basename $u); echo "== $n"; curl -sfL -m 60 "$u" -o "$n" && echo "ok $(wc -l < $n) líneas" || echo "falló"
+          done
+          tar czf - *.txt *.ascii sstoi.indices 2>/dev/null | base64 -w0 > d.b64; echo INICIO; cat d.b64; echo; echo FIN
