@@ -2,7 +2,7 @@
 # Guarda solo pronósticos ya vencidos (históricos, CC BY 4.0) en datos/weathernext_sombra.json.
 name: WeatherNext sombra
 on:
-  schedule: [{ cron: "37 12 * * *" }]   # 07:37 Ecuador
+  # schedule: [{ cron: "37 12 * * *" }]   # 07:37 Ecuador — se prende cuando la consulta quepa en el candado (hoy mide 132 GB)
   workflow_dispatch:
     inputs:
       dia: { description: "Día a verificar (AAAA-MM-DD, vacío = ayer)", required: false, default: "" }
