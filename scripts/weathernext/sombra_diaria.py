@@ -38,20 +38,20 @@ def main():
     T = f"`{info['project_id']}.weathernext_3.weathernext_3_0_0_0p1deg`"
     pts = " UNION ALL ".join(f"SELECT '{n.replace(chr(39), '')}' AS c, ST_GEOGPOINT({lo}, {la}) AS p" for n, la, lo in ciu)
     # La posición dentro del arreglo (OFFSET) = hora del pronóstico, sin leer la columna "hours" (ahorra ~30 GB).
-    sql = f"""WITH P AS ({pts}),
-      CEL AS (SELECT t.geography g, t.forecast fc FROM {T} t WHERE t.init_time = TIMESTAMP('{ini.isoformat()}')
-              AND ST_INTERSECTSBOX(t.geography, -81.3, -5.2, -75.0, 1.7))
-    SELECT P.c, COUNT(DISTINCT ST_ASTEXT(CEL.g)) AS celdas,
-      SUM(f.total_precipitation_1hr_mean) * 1000 / COUNT(DISTINCT ST_ASTEXT(CEL.g)) AS mm
-    FROM P JOIN CEL ON ST_DWITHIN(CEL.g, P.p, 7000), UNNEST(CEL.fc) f WITH OFFSET k
-    WHERE k BETWEEN {h0 + 1} AND {h0 + 24}
+    # Forma medida en seco: 33 GB (la posición en el arreglo = hora; unir por punto sin recortar caja ni convertir a texto).
+    sql = f"""WITH P AS ({pts})
+    SELECT P.c, COUNT(*) AS celdas, AVG(x.mm) AS mm FROM (
+      SELECT t.geography g, (SELECT SUM(f.total_precipitation_1hr_mean) FROM UNNEST(t.forecast) f WITH OFFSET k
+                             WHERE k BETWEEN {h0 + 1} AND {h0 + 24}) * 1000 AS mm
+      FROM {T} t WHERE t.init_time = TIMESTAMP('{ini.isoformat()}')) x
+    JOIN P ON ST_DWITHIN(x.g, P.p, 7000)
     GROUP BY P.c"""
     seco = bq.query(sql, job_config=bigquery.QueryJobConfig(dry_run=True, use_query_cache=False)).total_bytes_processed
     usado = R["bytes_mes"].get(mes, 0)
     print(f"día {dia} · corrida {ini:%Y-%m-%d %H:%M} UTC · revisaría {seco/1e9:.1f} GB · usado en {mes}: {usado/1e9:.0f} GB")
     if os.environ.get("VERIFICAR_HORAS"):   # una sola vez: ¿la posición en el arreglo coincide con "hours"? (lee esa columna, ~30 GB)
         chk = f"""SELECT MIN(f.hours - k) mn, MAX(f.hours - k) mx, MAX(k) kmax FROM {T} t, UNNEST(t.forecast) f WITH OFFSET k
-                  WHERE t.init_time = TIMESTAMP('{ini.isoformat()}') AND ST_INTERSECTSBOX(t.geography, -80.0, -2.3, -79.8, -2.1)"""
+                  JOIN (SELECT ST_GEOGPOINT(-79.9, -2.17) p) G ON ST_DWITHIN(t.geography, G.p, 7000) WHERE t.init_time = TIMESTAMP('{ini.isoformat()}')"""
         b2 = bq.query(chk, job_config=bigquery.QueryJobConfig(dry_run=True)).total_bytes_processed
         print(f"verificación de horas: revisaría {b2/1e9:.1f} GB")
         if b2 < CANDADO and usado + seco + b2 < TOPE_MES:
