@@ -20,14 +20,14 @@ MODELOS = ["gemini-4-argon", "gemini-3.8-flash"]
 PERMITIDOS = {"min", "max", "abs", "round", "len", "range", "list", "dict", "float", "int", "sum", "enumerate", "zip", "sorted", "math", "None", "True", "False", "isinstance", "all", "any", "bool", "tuple", "reversed"}
 # Auditor 17 dic: eran 6.000 tokens, que incluyen lo que Argon piensa (sospecha de por qué el lote llegó vacío el 16 y el 17; se confirma
 # con "fin" en la propuesta). Costo extra máximo en lote: US$ 0,05 al día; los topes del mes (gasto_gemini.py) no cambian.
-SALIDA_ARGON = 16000
+SALIDA_ARGON = 32000   # ver nota del 21 dic abajo (antes 16000)
 # Auditor 19 dic: los lotes del 18 y 19 llegaron vacíos con thoughtsTokenCount = 16000 (MAX_TOKENS): Argon gasta todo el límite
-# pensando. Se acota lo que piensa a la mitad, así quedan ≥ 8.000 tokens para el texto. El límite total y el costo máximo no cambian.
+# pensando. Se acota lo que piensa a la mitad, así quedan ≥ 8.000 tokens para el texto. (El 21 dic se subió el límite total: ver abajo.)
 PENSAR_ARGON = 8000
 # Auditor 21 dic: el lote del 20 dic volvió a terminar MAX_TOKENS con thoughtsTokenCount = 16000 pese al thinkingBudget de 8.000
 # (Argon no respeta el presupuesto en lote). Se sube el límite total a 32.000 para que quede espacio al texto después de pensar.
 # Costo extra máximo ~US$ 0,1 por lote; los topes del mes (gasto_gemini.py: solo Flash desde US$ 6, nada desde 7) no cambian.
-SALIDA_ARGON = 32000
+# Revisar thoughtsTokenCount y "fin" del lote del 21–22 dic: si Argon piensa también los 32.000, cambiar de enfoque.
 
 
 def _config(m):
