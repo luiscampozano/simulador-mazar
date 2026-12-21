@@ -24,6 +24,10 @@ SALIDA_ARGON = 16000
 # Auditor 19 dic: los lotes del 18 y 19 llegaron vacíos con thoughtsTokenCount = 16000 (MAX_TOKENS): Argon gasta todo el límite
 # pensando. Se acota lo que piensa a la mitad, así quedan ≥ 8.000 tokens para el texto. El límite total y el costo máximo no cambian.
 PENSAR_ARGON = 8000
+# Auditor 21 dic: el lote del 20 dic volvió a terminar MAX_TOKENS con thoughtsTokenCount = 16000 pese al thinkingBudget de 8.000
+# (Argon no respeta el presupuesto en lote). Se sube el límite total a 32.000 para que quede espacio al texto después de pensar.
+# Costo extra máximo ~US$ 0,1 por lote; los topes del mes (gasto_gemini.py: solo Flash desde US$ 6, nada desde 7) no cambian.
+SALIDA_ARGON = 32000
 
 
 def _config(m):

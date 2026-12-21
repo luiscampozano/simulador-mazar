@@ -8279,6 +8279,7 @@ def _registrar_coca_desplaza_paute(ts, log=print):
     R = _leer(F_COCA_DESPLAZA, {}) or {}
     filas = {f["dia"]: f for f in (R.get("dias") or []) if isinstance(f, dict) and f.get("dia")}
     cel = _leer_json_lab(F_CELEC_DIA) or {}
+    pl_hist = (_leer_json_lab(F_GEN_HIST) or {}).get("plantas") or {}   # cerebro 21 dic: Coca Codo real por día (histórico del Cenace)
     d7 = ((_leer_json_lab(os.path.join(DIR, "desglose_7d.json")) or {}).get(hoy.isoformat())) or {}
     if hoy.isoformat() not in filas and t.hour >= 5 and d7.get("dias") and d7.get("ts") == ts:
         pl = (_leer_json_lab(os.path.join("registro", "generacion.json")) or {}).get("plantas") or {}
@@ -8301,6 +8302,15 @@ def _registrar_coca_desplaza_paute(ts, log=print):
                 m["mazar_mwh_real"] = round(float(x["maz"]), 1)
                 if isinstance(m.get("paute_mw"), (int, float)): m["faltante_paute_mw"] = round(m["paute_mw_real"] - float(m["paute_mw"]), 1)
                 if isinstance(m.get("mazar_mwh"), (int, float)): m["faltante_mazar_mwh"] = round(m["mazar_mwh_real"] - float(m["mazar_mwh"]))
+            # Cerebro 21 dic (solo registro): día de la semana y Coca Codo real del Cenace (día cerrado, ≥ 23 h) frente al del titular,
+            # para separar cuánto del faltante viene del tope de 1.200 MW del Coca y cuánto del fin de semana.
+            if m.get("fecha"):
+                try: m["dia_semana"] = datetime.fromisoformat(m["fecha"]).isoweekday()   # 1 = lunes … 7 = domingo
+                except Exception: pass
+                sp = pl_hist.get(m["fecha"]) or []
+                if sp and float(sp[-1][0]) >= 23.0 and isinstance((sp[-1][1] or {}).get("Coca Codo"), (int, float)):
+                    m["coca_mw_real"] = round(float(sp[-1][1]["Coca Codo"]) / float(sp[-1][0]))
+                    if isinstance(m.get("coca_mw"), (int, float)): m["faltante_coca_mw"] = round(m["coca_mw_real"] - float(m["coca_mw"]))
     L = sorted(filas.values(), key=lambda f: f["dia"])[-120:]
     res = {}
     for nom, sel in (("con_senal", True), ("sin_senal", False)):
@@ -8311,7 +8321,9 @@ def _registrar_coca_desplaza_paute(ts, log=print):
     _escribir(F_COCA_DESPLAZA, {"actualizado": ts, "congelado": "2026-12-20", "coca_mw_min": _CDP_MW, "q24_sobre_mediana7": _CDP_X,
                                 "que_es": "Crecida del Coca que desplaza al Paute: con Coca Codo ≥ 1.000 MW (6 h, Cenace) y el río Coca ≥ 2 × su "
                                 "mediana de 7 días, complejo Paute y Mazar del titular (días 0–2, desglose de las 05 h) contra lo real del Celec. "
-                                "Solo registro (líder de Mazar 20 dic; paute_techo_coca_alto falló 15 de 20 días). Leer con ≥ 5 días con señal.",
+                                "Solo registro (líder de Mazar 20 dic; paute_techo_coca_alto falló 15 de 20 días). Leer con ≥ 5 días con señal. "
+                                "Cerebro 21 dic: cada día del modelo lleva dia_semana (1 = lunes) y coca_mw_real / faltante_coca_mw "
+                                "(Coca Codo del Cenace, día cerrado, frente al coca_mw del titular).",
                                 "resumen": res, "dias": L}, compacto=True)
     log(f"Laboratorio: coca_desplaza_paute: {len(L)} días; {res}")
 
@@ -8351,3 +8363,66 @@ def _registrar_lluvia_coca_pron(ts, log=print):
                               "con Coca Codo (Cenace) y Mazar (Celec) reales del día +1. Solo registro (investigador 20 dic). Con ≥ 30 días se "
                               "fija el tercil alto sin mirar el futuro y se arma el candidato.", "dias": L}, compacto=True)
     log(f"Laboratorio: lluvia_coca_pron: {len(L)} días")
+
+
+# ───────────── Auditor 21 dic: cerebro de Mazar 21 dic y comité 21 dic (aprobación permanente de Luis, 7 nov) ─────────────
+_OR_C21D = "cerebro 2026-12-21"
+
+
+def c_sab4_sin_mem_pobs5(P, ctx, mod):
+    """Líder de Mazar 21 dic ('sab4_sin_mem_pobs5'): sin_mem_paute_obs_5d (sin memoria + Paute observado en los días 1–5) y, en las
+    corridas de viernes y sábado, el sábado de Mazar = 68 % del último laborable (sabado_mazar_ficha4). La pieza del sábado va al
+    final porque fija el MWh vía memoria (sin_memoria la borraría). Estricta como sin_mem_paute_obs_5d: si la pieza del Paute no
+    actúa, no corre; fuera de viernes y sábado es idéntica a sin_mem_paute_obs_5d."""
+    return _combinar(P, ctx, mod, c_sin_mem_paute_obs_5d, c_sabado_mazar_ficha4)
+
+
+CANDIDATOS["sab4_sin_mem_pobs5"] = {"f": c_sab4_sin_mem_pobs5, "promocion": "luis", "origen": _OR_C21D,
+    "nombre": "Sábado al 68 % + sin memoria + Paute observado (días 1–5)",
+    "hipotesis": "Cerebro 21 dic (líder): combinar las dos piezas que más ganan sin repetir el titular y que tocan cosas distintas "
+                 "(calendario frente a memoria y lluvia): sabado_mazar_ficha4 (+6,5 % a 1 día, 117 casos, marcador del 21 dic) y "
+                 "sin_mem_paute_obs_5d (+6,3 % a 1 día, 122 casos; −11,8 % a 7 días según Gemini). Reparo del retador: los casos del "
+                 "sábado son horas solapadas de un solo sábado (19 dic, con crecida del Coca) y el próximo sábado sigue a Navidad "
+                 "(feriado = titular en la pieza del sábado). No se arma el triple con _coca_desvio_25 (empeora −67,6 % a 7 días). "
+                 "Espera +3 % a 1 día (el líder prometía +8; prudente)."}
+
+
+_RL_MM, _RL_X = 8.0, 2.0   # lluvia del último día cerrado ≥ 8 mm y ≥ 2 × la del día anterior. CONGELADO 2026-12-21 (comité)
+
+
+def c_repunte_lluvia_piso_entrada(P, ctx, mod):
+    """leccion_20261221_3 (comité 21 dic, mazar_lluvia_promesa): tras un repunte rápido de lluvia en la cuenca del Paute (lluvia del
+    último día cerrado ≥ 8 mm y ≥ 2 × la del día anterior, según registro/paute_pronostico.json de HOY: días pasados = análisis de
+    Open-Meteo ya cerrado, sin datos del futuro), la serie del Paute de los días 1–3 no baja del nivel del día 0 (caudal medido de
+    hoy): s[d] = máx(titular, s[0]). Solo sube; con wPaute a mano no actúa. Si no se cumple = titular (aplicado = False)."""
+    ts = mod.get("_ts"); s = ctx.get("serieMazar")
+    if not ts or not s or len(s) < 4:
+        return None
+    hoy = _ts_dt(ts).date()
+    pr = _leer_json_lab(F_PAUTE_PRON) or {}
+    if str(pr.get("generado") or "")[:10] != hoy.isoformat():
+        return None
+    por = dict(zip(pr.get("dias") or [], pr.get("lluvia_mm") or []))
+    l1, l2 = por.get((hoy - timedelta(days=1)).isoformat()), por.get((hoy - timedelta(days=2)).isoformat())
+    if not isinstance(l1, (int, float)) or not isinstance(l2, (int, float)):
+        return None
+    info = {"lluvia_ayer_mm": round(float(l1), 1), "lluvia_anteayer_mm": round(float(l2), 1), "umbral_mm": _RL_MM, "umbral_x": _RL_X}
+    if float(l1) < _RL_MM or float(l1) < _RL_X * float(l2) or P.get("wPaute") != "auto":
+        return P, ctx, dict(info, aplicado=False)
+    s0 = float(s[0] or 0)
+    nueva = [float(x or 0) for x in s]
+    for d in (1, 2, 3):
+        nueva[d] = round(max(nueva[d], s0), 4)
+    if max(abs(a - float(b or 0)) for a, b in zip(nueva, s)) < 1e-4:
+        return P, ctx, dict(info, aplicado=False)
+    ctx["serieMazar"] = nueva
+    return P, ctx, dict(info, aplicado=True, serieMazar=nueva)
+
+
+_cand_3nov("repunte_lluvia_piso_entrada", c_repunte_lluvia_piso_entrada, "Tras un repunte de lluvia: la entrada de los días 1–3 no baja de la de hoy",
+           "leccion_20261221_3 (lección del comité 21 dic, mazar_lluvia_promesa): los repuntes rápidos de lluvia en el Paute (4,1 mm el "
+           "18 dic → 11,8 mm el 19 dic) dejaron corta la entrada prolongada del modelo (40 y 58,4 m³/s supuestos frente a 64 y ~73 reales "
+           "el 19–20 dic, ~+0,35 m). Si la lluvia del último día cerrado (análisis de Open-Meteo en paute_pronostico.json de la misma "
+           "corrida) es ≥ 8 mm y ≥ 2 × la del día anterior, la serie del Paute de los días 1–3 no cae por debajo del caudal de hoy. "
+           "Distinta de paute_obs_cuenca_mojada (factor de la lluvia prometida) y de recesion_rapida_pico90 (solo baja). Umbrales "
+           "CONGELADOS 2026-12-21. Espera +2 % a 1 día(s) (prudente: actúa pocos días).", origen="comité 2026-12-21 (leccion_20261221_3)")
