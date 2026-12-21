@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: write   # para despachar los robots de horario fijo desde el bucle (21 dic)
 concurrency: { group: espejo-goes, cancel-in-progress: false }   # si ya hay un bucle corriendo, el nuevo espera
 jobs:
   espejo:
@@ -37,6 +38,15 @@ jobs:
             # Estaciones del Inamhi + pronósticos (Open-Meteo) cada vuelta, e IMERG (NASA) cada vuelta: solo baja lo que falta.
             timeout 420 python -u clima_datos/vivo.py --subir $( [ $((10#$(date -u +%M))) -lt 10 ] && echo --pronosticos ) || echo "vivo falló $(date -u +%H:%M)"
             (cd scripts && timeout 600 python espejo_imerg.py) || echo "imerg falló $(date -u +%H:%M)"
+            # 21 dic: los cron sueltos de este repo se saltan (el pronóstico hablado de las 00:17 no corrió). El bucle los despacha
+            # a su hora (UTC): voz 05/11/17 h, WeatherNext 12 h. Si se repite, no pasa nada: la voz se regraba y WeatherNext dice "ya está".
+            h=$(date -u +%H); mi=$((10#$(date -u +%M)))
+            for par in "05 voz-pronostico.yml" "11 voz-pronostico.yml" "17 voz-pronostico.yml" "12 weathernext-sombra.yml"; do
+              set -- $par
+              if [ "$h" = "$1" ] && [ $mi -ge 15 ] && [ ! -e /tmp/despacho_$1_$2 ]; then
+                gh workflow run "$2" -R "${{ github.repository }}" && touch /tmp/despacho_$1_$2 || echo "no se pudo despachar $2"
+              fi
+            done
             # a los :X5 (UTC): la imagen que empieza a las :X0 ya está en AWS; las de nubes salen unos minutos después
             espera=$(( (900 - $(date +%s) % 600) % 600 )); if [ $espera -lt 20 ]; then espera=$(( espera + 600 )); fi
             if [ $(( $(date +%s) + espera )) -ge $fin ]; then break; fi; sleep $espera
