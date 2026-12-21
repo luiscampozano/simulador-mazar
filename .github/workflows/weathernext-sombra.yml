@@ -1,0 +1,33 @@
+# WeatherNext 3 en sombra (Luis, 20 dic 2026): 1 consulta al día dentro de lo gratis de BigQuery (candado + tope mensual).
+# Guarda solo pronósticos ya vencidos (históricos, CC BY 4.0) en datos/weathernext_sombra.json.
+name: WeatherNext sombra
+on:
+  schedule: [{ cron: "37 12 * * *" }]   # 07:37 Ecuador
+  workflow_dispatch:
+    inputs:
+      dia: { description: "Día a verificar (AAAA-MM-DD, vacío = ayer)", required: false, default: "" }
+      verificar_horas: { description: "Verificar posición = hora (una vez, ~30 GB)", required: false, default: "" }
+      solo_seco: { description: "Solo medir, sin consultar", required: false, default: "" }
+permissions: { contents: write }
+concurrency: { group: weathernext-sombra, cancel-in-progress: false }
+jobs:
+  sombra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q google-cloud-bigquery
+      - run: python scripts/weathernext/sombra_diaria.py datos/weathernext_sombra.json ${{ inputs.dia }}
+        env:
+          GCP_WEATHERNEXT_KEY: "${{ secrets.GCP_WEATHERNEXT_KEY }}"
+          VERIFICAR_HORAS: "${{ inputs.verificar_horas }}"
+          SOLO_SECO: "${{ inputs.solo_seco }}"
+      - name: Guardar
+        run: |
+          git config user.name datalab-robot; git config user.email datalab-robot@users.noreply.github.com
+          git add datos/weathernext_sombra.json
+          git diff --cached --quiet && exit 0
+          git commit -q -m "WeatherNext sombra $(date -u +%F)"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
