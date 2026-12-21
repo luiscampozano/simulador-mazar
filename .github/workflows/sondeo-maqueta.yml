@@ -1,0 +1,14 @@
+# Maqueta del sondeo (Luis, 20 dic 2026): baja el perfil vertical previsto de Guayaquil (Open-Meteo, CC BY 4.0) y lo imprime.
+name: Sondeo maqueta
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  bajar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          L="1000 925 850 700 600 500 400 300 250 200 150"
+          V=""; for n in $L; do V="$V,temperature_${n}hPa,relative_humidity_${n}hPa,wind_speed_${n}hPa,wind_direction_${n}hPa,geopotential_height_${n}hPa"; done
+          curl -sf "https://api.open-meteo.com/v1/forecast?latitude=-2.17&longitude=-79.9&hourly=temperature_2m,dew_point_2m,cape,precipitation_probability,freezing_level_height${V}&timezone=America%2FGuayaquil&forecast_days=3&models=ecmwf_ifs025" | gzip -9 | base64 -w0 > s.b64
+          echo "INICIO"; cat s.b64; echo; echo "FIN"
