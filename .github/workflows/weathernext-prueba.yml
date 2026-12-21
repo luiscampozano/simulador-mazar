@@ -11,6 +11,6 @@ jobs:
         with: { sparse-checkout: scripts/weathernext }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q google-cloud-bigquery
+      - run: pip install -q google-cloud-bigquery google-cloud-storage
       - run: python scripts/weathernext/prueba_acceso.py
         env: { GCP_WEATHERNEXT_KEY: "${{ secrets.GCP_WEATHERNEXT_KEY }}" }
