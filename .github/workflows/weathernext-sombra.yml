@@ -2,11 +2,10 @@
 # Guarda solo pronósticos ya vencidos (históricos, CC BY 4.0) en datos/weathernext_sombra.json.
 name: WeatherNext sombra
 on:
-  # schedule: [{ cron: "37 12 * * *" }]   # 07:37 Ecuador — se prende cuando la consulta quepa en el candado (hoy mide 132 GB)
+  schedule: [{ cron: "37 12 * * *" }]   # 07:37 Ecuador (consulta de 33 GB, dentro del candado)
   workflow_dispatch:
     inputs:
       dia: { description: "Día a verificar (AAAA-MM-DD, vacío = ayer)", required: false, default: "" }
-      verificar_horas: { description: "Verificar posición = hora (una vez, ~30 GB)", required: false, default: "" }
       solo_seco: { description: "Solo medir, sin consultar", required: false, default: "" }
 permissions: { contents: write }
 concurrency: { group: weathernext-sombra, cancel-in-progress: false }
@@ -22,7 +21,6 @@ jobs:
       - run: python scripts/weathernext/sombra_diaria.py datos/weathernext_sombra.json ${{ inputs.dia }}
         env:
           GCP_WEATHERNEXT_KEY: "${{ secrets.GCP_WEATHERNEXT_KEY }}"
-          VERIFICAR_HORAS: "${{ inputs.verificar_horas }}"
           SOLO_SECO: "${{ inputs.solo_seco }}"
       - name: Guardar
         run: |

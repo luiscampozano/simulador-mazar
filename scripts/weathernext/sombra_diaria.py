@@ -38,29 +38,18 @@ def main():
     T = f"`{info['project_id']}.weathernext_3.weathernext_3_0_0_0p1deg`"
     pts = " UNION ALL ".join(f"SELECT '{n.replace(chr(39), '')}' AS c, ST_GEOGPOINT({lo}, {la}) AS p" for n, la, lo in ciu)
     # La posición dentro del arreglo (OFFSET) = hora del pronóstico, sin leer la columna "hours" (ahorra ~30 GB).
-    # Forma medida en seco: 33 GB (la posición en el arreglo = hora; unir por punto sin recortar caja ni convertir a texto).
+    # Forma medida en seco: 33 GB. Verificado 20 dic: hours = posición + 1 (posición 0 = lluvia de la hora 0→1), así que el día
+    # local (horas h0+1 … h0+24 acumuladas) son las posiciones h0 … h0+23. Unir por punto, sin recortar caja ni convertir a texto.
     sql = f"""WITH P AS ({pts})
     SELECT P.c, COUNT(*) AS celdas, AVG(x.mm) AS mm FROM (
       SELECT t.geography g, (SELECT SUM(f.total_precipitation_1hr_mean) FROM UNNEST(t.forecast) f WITH OFFSET k
-                             WHERE k BETWEEN {h0 + 1} AND {h0 + 24}) * 1000 AS mm
+                             WHERE k BETWEEN {h0} AND {h0 + 23}) * 1000 AS mm
       FROM {T} t WHERE t.init_time = TIMESTAMP('{ini.isoformat()}')) x
     JOIN P ON ST_DWITHIN(x.g, P.p, 7000)
     GROUP BY P.c"""
     seco = bq.query(sql, job_config=bigquery.QueryJobConfig(dry_run=True, use_query_cache=False)).total_bytes_processed
     usado = R["bytes_mes"].get(mes, 0)
     print(f"día {dia} · corrida {ini:%Y-%m-%d %H:%M} UTC · revisaría {seco/1e9:.1f} GB · usado en {mes}: {usado/1e9:.0f} GB")
-    if os.environ.get("VERIFICAR_HORAS"):   # una sola vez: ¿la posición en el arreglo coincide con "hours"? (lee esa columna, ~30 GB)
-        chk = f"""SELECT MIN(f.hours - k) mn, MAX(f.hours - k) mx, MAX(k) kmax FROM {T} t, UNNEST(t.forecast) f WITH OFFSET k
-                  JOIN (SELECT ST_GEOGPOINT(-79.9, -2.17) p) G ON ST_DWITHIN(t.geography, G.p, 7000) WHERE t.init_time = TIMESTAMP('{ini.isoformat()}')"""
-        b2 = bq.query(chk, job_config=bigquery.QueryJobConfig(dry_run=True)).total_bytes_processed
-        print(f"verificación de horas: revisaría {b2/1e9:.1f} GB")
-        if b2 < CANDADO and usado + seco + b2 < TOPE_MES:
-            j2 = bq.query(chk, job_config=bigquery.QueryJobConfig(maximum_bytes_billed=CANDADO)); x = list(j2.result())[0]
-            print("hours − posición: mín", x.mn, "máx", x.mx, "· última posición", x.kmax)
-            usado += j2.total_bytes_billed or b2; R["bytes_mes"][mes] = usado
-            if x.mn != x.mx: sys.exit("las horas no son consecutivas: hay que leer la columna hours")
-            if x.mn != 0:
-                sys.exit(f"desfase de {x.mn} entre posición y hora: ajustar h0 antes de seguir")
     if os.environ.get("SOLO_SECO"):
         json.dump(R, open(sal, "w", encoding="utf-8"), ensure_ascii=False, indent=0); return
     if seco > CANDADO or usado + seco > TOPE_MES:
