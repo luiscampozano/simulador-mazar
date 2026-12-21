@@ -24,6 +24,7 @@ jobs:
         with:
           sparse-checkout: |
             scripts/satelite_ahora.py
+            scripts/sombra_pardig.py   # la usa scripts/videos/acumulada_pardig.py (21 dic: faltaba)
             scripts/videos
             datos.json
             serie_cenace.json
