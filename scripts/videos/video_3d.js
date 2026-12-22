@@ -5,6 +5,7 @@ const { chromium } = require(process.env.PLAYWRIGHT || "playwright");
 const { execFileSync } = require("child_process"); const fs = require("fs"); const path = require("path");
 const OUT = process.argv[2] || "salida_videos", URL = process.argv[3] || "https://datalabecuador.com/3d/acumulada/#video";
 const GIRO_A = +Number(process.env.GIRO_A || 40), GIRO_B = +Number(process.env.GIRO_B || -10);
+const TOTAL = +(process.env.SEGUNDOS || 90);   // Luis, 21 dic: ~1:30. El día crece despacio y se visita cada lugar donde más llovió
 const FPS = 24, suave = t => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 (async () => {
   fs.mkdirSync(OUT, { recursive: true }); const tmp = fs.mkdtempSync(path.join(require("os").tmpdir(), "v3d-"));
@@ -34,21 +35,23 @@ const FPS = 24, suave = t => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) /
   const ext = F.length ? Math.max(0, ...F.map(x => km(x, CF))) * 2 : 0;          // tamaño del grupo de focos (km)
   const LEJOS = !F.length ? 1 : Math.max(0.65, Math.min(1.3, (ext + 200) / 460));                 // 1 = la vista general (~Esmeraldas–Machala)
   const gira = [];                                                                // recorrido final: focos separados > 150 km
-  for (const x of F) if (!gira.some(y => km(x, y) <= 150)) gira.push(x);
+  for (const x of NU) if (gira.length < 6 && !gira.some(y => km(x, y) <= 60)) gira.push(x);   // 21 dic: todos los núcleos, no solo los separados > 150 km
   const CERCA = 0.7;
   const plan = [];
-  for (let i = 0; i < FPS * 1; i++) plan.push([0, 0, 1, C]);                                                   // inicio: vista general
-  for (let i = 0; i < FPS * 12; i++) { const t = i / (FPS * 12), u = suave(t);                                // el día crece: encuadre de todos los focos
+  const IDA = 3, QUIETA = 4, VUELTA = 4, DIA_S = Math.max(12, TOTAL - 2 - gira.length * (IDA + QUIETA) - (gira.length ? VUELTA : 5) - 3);
+  for (let i = 0; i < FPS * 2; i++) plan.push([0, 0, 1, C]);                                                   // inicio: vista general
+  for (let i = 0; i < FPS * DIA_S; i++) { const t = i / (FPS * DIA_S), u = suave(t);                                // el día crece: encuadre de todos los focos
     plan.push([24 * t, GIRO_A * u, 1 + (LEJOS - 1) * u, mezcla(C, CF, u)]); }
   let prev = { o: CF, a: LEJOS, g: GIRO_A };
   gira.forEach((x, k) => {                                                                                      // de cerca, foco por foco
     const g = gira.length === 1 ? GIRO_B : GIRO_A + (GIRO_B - GIRO_A) * (k + 1) / gira.length;
-    for (let i = 0; i < FPS * 2.5; i++) { const u = suave(i / (FPS * 2.5)); plan.push([24, prev.g + (g - prev.g) * u, prev.a + (CERCA - prev.a) * u, mezcla(prev.o, x, u)]); }
-    for (let i = 0; i < FPS * 1.2; i++) plan.push([24, g, CERCA, x]);
-    prev = { o: x, a: CERCA, g };
+    for (let i = 0; i < FPS * IDA; i++) { const u = suave(i / (FPS * IDA)); plan.push([24, prev.g + (g - prev.g) * u, prev.a + (CERCA - prev.a) * u, mezcla(prev.o, x, u)]); }
+    for (let i = 0; i < FPS * QUIETA; i++) plan.push([24, g + 6 * suave(i / (FPS * QUIETA)), CERCA, x]);   // gira despacio alrededor del lugar
+    prev = { o: x, a: CERCA, g: g + 6 };
   });
   if (!gira.length) for (let i = 0; i < FPS * 5; i++) { const u = suave(i / (FPS * 5)); plan.push([24, GIRO_A + (GIRO_B - GIRO_A) * u, 1 - 0.2 * u, C]); }   // sin focos: como antes
-  for (let i = 0; i < FPS * 1; i++) plan.push(plan[plan.length - 1]);                                         // final
+  if (gira.length) for (let i = 0; i < FPS * VUELTA; i++) { const u = suave(i / (FPS * VUELTA)); plan.push([24, prev.g + (0 - prev.g) * u, prev.a + (LEJOS - prev.a) * u, mezcla(prev.o, CF, u)]); }   // vuelve a la vista de todo
+  for (let i = 0; i < FPS * 3; i++) plan.push(plan[plan.length - 1]);                                         // final
   console.log("focos:", F.map(x => `${x.lugar} ${x.mm}`).join(", ") || "ninguno", "· recorrido:", gira.map(x => x.lugar).join(" → "), "· encuadre", LEJOS.toFixed(2));
   let n = 0;
   for (const [h, g, a, o] of plan) {
