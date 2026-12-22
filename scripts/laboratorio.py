@@ -869,6 +869,8 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     except Exception as e: log(f"Laboratorio: coca_desplaza_paute no se guardó: {e}")
     try: _registrar_lluvia_coca_pron(ts, log)   # investigador 20 dic: archivo del pronóstico de lluvia del Coca (solo registro)
     except Exception as e: log(f"Laboratorio: lluvia_coca_pron no se guardó: {e}")
+    try: _registrar_feriado_mazar(ts, log)   # cerebro 22 dic: Mazar y complejo Paute del titular en Navidad y Año Nuevo vs Celec (solo registro)
+    except Exception as e: log(f"Laboratorio: feriado_mazar no se guardó: {e}")
     reg = _leer(F_PRED, {"corridas": []})
     reg["corridas"] = [x for x in reg["corridas"] if x["ts"] != ts] + [
         {"ts": ts, "cota": datos["cota"], "tray": tray, "rasgos": _rasgos(P, ctx, mod, datos)}]
@@ -8426,3 +8428,98 @@ _cand_3nov("repunte_lluvia_piso_entrada", c_repunte_lluvia_piso_entrada, "Tras u
            "corrida) es ≥ 8 mm y ≥ 2 × la del día anterior, la serie del Paute de los días 1–3 no cae por debajo del caudal de hoy. "
            "Distinta de paute_obs_cuenca_mojada (factor de la lluvia prometida) y de recesion_rapida_pico90 (solo baja). Umbrales "
            "CONGELADOS 2026-12-21. Espera +2 % a 1 día(s) (prudente: actúa pocos días).", origen="comité 2026-12-21 (leccion_20261221_3)")
+
+
+# ───────────── Auditor 22 dic: cerebro de Mazar 22 dic (aprobación permanente de Luis, 7 nov) ─────────────
+_OR_C22D = "cerebro 2026-12-22"
+_RS3_MM = 18.0   # lluvia del Paute de los 3 últimos días cerrados < 18 mm. CONGELADO 2026-12-22 (líder de Mazar 22 dic)
+
+
+def c_rebote_seco_3d(P, ctx, mod):
+    """Líder de Mazar 22 dic ('rebote_seco_3d'): igual a rebote_seco_dia0, pero además exige que la lluvia del Paute de los 3 últimos
+    días cerrados (ayer, anteayer y el día previo; registro/paute_pronostico.json de HOY = análisis de Open-Meteo de días pasados, el
+    mismo archivo que usa el robot) sume < 18 mm. Si la suma llega a 18 mm = titular (aplicado = False). Notas del revisor: el robot
+    convierte la lluvia faltante en 0, así que 'sin los 3 días' casi nunca pasa; si el salto fue anteayer, la ventana incluye el día
+    siguiente al salto."""
+    ts = mod.get("_ts")
+    if not ts:
+        return None
+    hoy = _ts_dt(ts).date()
+    pr = _leer_json_lab(F_PAUTE_PRON) or {}
+    if str(pr.get("generado") or "")[:10] != hoy.isoformat():
+        return None
+    por = dict(zip(pr.get("dias") or [], pr.get("lluvia_mm") or []))
+    ll = [por.get((hoy - timedelta(days=k)).isoformat()) for k in (1, 2, 3)]
+    if not all(isinstance(x, (int, float)) for x in ll):
+        return None
+    s3 = round(sum(float(x) for x in ll), 1)
+    # revisor 22 dic: primero la pieza base (así corre en las mismas corridas que rebote_seco_dia0) y después el filtro de 3 días
+    # (sobre copias: si el filtro no deja actuar, se devuelve el titular sin los cambios de la base)
+    P0, ctx0 = _copia(P), _copia(ctx)
+    r = c_rebote_seco_dia0(P, ctx, mod)
+    if not r:
+        return None
+    if s3 >= _RS3_MM:
+        return P0, ctx0, dict(r[2], aplicado=False, lluvia_3d_mm=s3, umbral_3d_mm=_RS3_MM)
+    P, ctx, c = r
+    return P, ctx, dict(c, lluvia_3d_mm=s3, umbral_3d_mm=_RS3_MM)
+
+
+def c_otras24_sab4(P, ctx, mod):
+    """Líder de Mazar 22 dic ('otras24_sab4'): otras_24h_rodante (de madrugada, 'otras' = últimas 24 h medidas) + sabado_mazar_ficha4
+    (viernes y sábado: el sábado de Mazar = 68 % del último laborable). Piezas independientes; las dos devuelven 'sin cambio' cuando no
+    actúan, así que el candidato corre siempre. La pieza del sábado va al final porque fija el MWh vía memoria."""
+    return _combinar(P, ctx, mod, c_otras_24h_rodante, c_sabado_mazar_ficha4)
+
+
+_cand_3nov("rebote_seco_3d", c_rebote_seco_3d, "Rebote seco (con 3 días secos): días 0–1 = día previo + 25 % del salto",
+           "Líder de Mazar 22 dic: el 22 dic rebote_seco_dia0 actuaba (4,6 mm el 21 dic) y habría puesto ~93 m³/s, pero el salto a 141 "
+           "traía 24,2 mm en 3 días y siguió en 120 m³/s; los rebotes que se deshicieron (11 y 16 dic) traían menos lluvia. Además de la "
+           "condición de rebote_seco_dia0, la lluvia del Paute de los 3 últimos días cerrados debe sumar < 18 mm. Reparo del retador: el "
+           "umbral sale de 3 casos y la lluvia analizada puede quedarse corta (llegó 310 % de lo prometido), por eso se congela tal cual y "
+           "se mide sola. CONGELADO 2026-12-22. Espera +1 % a 1 día(s) (actúa pocos días).", origen=_OR_C22D)
+_cand_3nov("otras24_sab4", c_otras24_sab4, "Otras de madrugada = últimas 24 h + sábado al 68 %",
+           "Líder de Mazar 22 dic: otras_24h_rodante (+4,9 % a 1 día, 94 casos, marcador del 22 dic) y sabado_mazar_ficha4 (+5,9 %, 137 "
+           "casos) ganan solas y tocan variables distintas (madrugada frente a sábado). Reparo de Gemini Neon: otras_24h_rodante empeora a "
+           "3 días (2,243 frente a 1,397 m, 4 días): vigilar 3 días. El triple con sin_mem_paute_obs_5d espera a sab4_sin_mem_pobs5. "
+           "Elegidas mirando el marcador (sesgo de selección). CONGELADO 2026-12-22. Espera +3 % a 1 día(s) (el líder: +5; prudente).",
+           origen=_OR_C22D)
+
+
+F_FERIADO_MAZAR = os.path.join(DIR, "feriado_mazar.json")
+_FERIADOS_MAZAR = ("2026-12-25", "2027-01-01")   # líder de Mazar 22 dic
+
+
+def _registrar_feriado_mazar(ts, log=print):
+    """feriado_mazar (líder de Mazar 22 dic; solo registro): para Navidad (25 dic) y Año Nuevo (1 ene), en la primera corrida desde las
+    05 h de cada uno de los 0–3 días anteriores (la del desglose), guarda el MWh de Mazar y el complejo Paute (MW) que el titular supone
+    para el feriado (desglose_7d.json), y cuando llega el Celec diario del feriado, los reales y el faltante (real − modelo). Para saber
+    cuánto turbina Mazar un feriado con agua alta (feriado_como_domingo se retiró)."""
+    t = _ts_dt(ts); hoy = t.date()
+    R = _leer(F_FERIADO_MAZAR, {}) or {}
+    filas = {f["clave"]: f for f in (R.get("filas") or []) if isinstance(f, dict) and f.get("clave")}
+    d7 = ((_leer_json_lab(os.path.join(DIR, "desglose_7d.json")) or {}).get(hoy.isoformat())) or {}
+    if t.hour >= 5 and d7.get("dias") and d7.get("ts") == ts:
+        for fer in _FERIADOS_MAZAR:
+            k = (datetime.fromisoformat(fer).date() - hoy).days
+            clave = f"{fer}|{hoy.isoformat()}"
+            if 0 <= k <= 3 and clave not in filas:
+                x = next((y for y in d7["dias"] if y.get("fecha") == fer), None)
+                if x:
+                    filas[clave] = {"clave": clave, "feriado": fer, "corrida": ts, "dias_antes": k, "paute_mw": x.get("paute_mw"),
+                                    "mazar_mwh": x.get("mazar_mwh_aprox")}
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    for f in filas.values():
+        x = cel.get(f["feriado"]) or {}
+        if all(isinstance(x.get(c), (int, float)) for c in ("maz", "mol", "sop")):
+            f["paute_mw_real"] = round((float(x["maz"]) + float(x["mol"]) + float(x["sop"])) / 24.0, 1)
+            f["mazar_mwh_real"] = round(float(x["maz"]), 1)
+            if isinstance(f.get("paute_mw"), (int, float)): f["faltante_paute_mw"] = round(f["paute_mw_real"] - float(f["paute_mw"]), 1)
+            if isinstance(f.get("mazar_mwh"), (int, float)): f["faltante_mazar_mwh"] = round(f["mazar_mwh_real"] - float(f["mazar_mwh"]))
+    L = sorted(filas.values(), key=lambda f: f["clave"])
+    _escribir(F_FERIADO_MAZAR, {"actualizado": ts, "feriados": list(_FERIADOS_MAZAR),
+                                "que_es": "Mazar (MWh) y complejo Paute (MW) que el titular supone para Navidad y Año Nuevo, desde 0–3 días "
+                                "antes (primera corrida desde las 05 h), contra el Celec diario del feriado. Solo registro (líder de Mazar "
+                                "22 dic). Para convertir MWh a cota usar la kmz de la cota del día (30–33 MWh por m³/s·día), no 27,5.",
+                                "filas": L}, compacto=True)
+    log(f"Laboratorio: feriado_mazar: {len(L)} filas")
