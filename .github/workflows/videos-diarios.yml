@@ -18,13 +18,14 @@ concurrency: { group: videos-diarios, cancel-in-progress: false }
 jobs:
   videos:
     runs-on: ubuntu-latest
-    timeout-minutes: 100   # 15 nov: 3 videos (25 + 40 + 25 min en el peor caso)
+    timeout-minutes: 160   # 22 dic: lluvia (35) + tormentas (25) + 3D (60) + Mazar (25) en el peor caso
     steps:
+      # sombra_pardig.py la usa acumulada_pardig.py. OJO: dentro de sparse-checkout no van comentarios (22 dic: por eso no se bajaba)
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
             scripts/satelite_ahora.py
-            scripts/sombra_pardig.py   # la usa scripts/videos/acumulada_pardig.py (21 dic: faltaba)
+            scripts/sombra_pardig.py
             scripts/videos
             datos.json
             serie_cenace.json
@@ -54,6 +55,19 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q fonts-inter fonts-noto-color-emoji ffmpeg > /dev/null
           pip install -q numpy h5py requests pillow
+      - name: Lluvia del día (PARDIG), la misma para los dos videos
+        if: env.HECHO != '1' && (env.HAY_T != '1' || env.HAY_L != '1')
+        continue-on-error: true
+        timeout-minutes: 35
+        run: |
+          # Luis 19 dic: totales de PARDIG (pasó su prueba en sombra); si PARDIG no tiene el día completo, los videos salen con el satélite
+          for i in $(seq 1 8); do   # la bitácora de las 06:25 publica la lluvia del día: esperarla hasta 20 min, para no hacer el video sin zonas
+            [ "$(curl -s -m 60 https://datalabecuador.com/3d/d/acumulada.json | python -c 'import json,sys; print(json.load(sys.stdin).get("dia"))' 2>/dev/null)" = "$DIA" ] && break
+            [ "$(TZ=America/Guayaquil date -d '-1 day' +%F)" = "$DIA" ] || break   # día viejo pedido a mano: no va a aparecer
+            sleep 150
+          done
+          pip install -q zarr fsspec aiohttp && timeout 600 python scripts/videos/acumulada_pardig.py "$DIA" /tmp/vp || echo "sin PARDIG: videos con la estimación del satélite"
+          if [ -s /tmp/vp/acumulada.json ] && [ -s /tmp/vp/pagina.html ]; then echo "ACUMULADA_LOCAL=/tmp/vp/acumulada.json" >> "$GITHUB_ENV"; fi
       - name: Video 1 · tormentas del día
         if: env.HAY_T != '1'
         continue-on-error: true
@@ -67,10 +81,8 @@ jobs:
       - name: Video 2 · lluvia del día 3D
         if: env.HAY_L != '1'
         continue-on-error: true
-        timeout-minutes: 40
+        timeout-minutes: 60   # 21 dic: video de ~1:30 (2.160 cuadros)
         run: |
-          # Luis 19 dic: totales de PARDIG (pasó su prueba en sombra); si PARDIG no tiene el día completo, el video sale como antes
-          pip install -q zarr fsspec aiohttp && timeout 600 python scripts/videos/acumulada_pardig.py "$DIA" /tmp/vp || echo "sin PARDIG: video con la estimación del satélite"
           if [ -s /tmp/vp/acumulada.json ] && [ -s /tmp/vp/pagina.html ]; then export DATOS_LOCAL=/tmp/vp/acumulada.json PAGINA_LOCAL=/tmp/vp/pagina.html; fi
           cd scripts/videos && npm install --no-audit --no-fund --loglevel=error --no-save playwright@1.48.2 && npx playwright install --with-deps chromium
           for i in 1 2 3 4; do   # si la bitácora de las 06:25 se atrasó, la página aún muestra otro día: esperar y reintentar
