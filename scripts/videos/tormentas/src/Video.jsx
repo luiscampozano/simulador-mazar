@@ -67,14 +67,14 @@ const Zona = ({ z, i }) => {
   const px = v => v * E + dx, py = v => v * E + dy, izq = px(z.x) > 700;
   return <AbsoluteFill style={{ background: C.noche, fontFamily: F, color: C.texto }}>
     <div style={{ position: "absolute", top: 70, left: 60, right: 60, display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
-      <div><div style={{ font: `800 26px ${F}`, letterSpacing: ".16em", color: C.acento }}>DONDE MÁS LLOVIÓ · {i + 1} DE {ZONAS.length}</div>
+      <div><div style={{ font: `800 26px ${F}`, letterSpacing: ".16em", color: C.acento }}>DONDE MÁS LLOVIÓ{D.pardig ? " EN TIERRA" : ""} · {i + 1} DE {ZONAS.length}</div>
         <div style={{ font: `800 56px/1.05 ${F}`, marginTop: 10 }}>{z.km > 12 ? `Cerca de ${z.lugar}` : z.lugar}</div></div>
       <div style={{ font: `600 76px/1 ${MONO}`, fontVariantNumeric: "tabular-nums" }}>{reloj(hora)}</div>
     </div>
     <div style={{ position: "absolute", top: MAPA_Y, left: 0, width: 1080, height: ALTO, overflow: "hidden" }}>
       <Img src={staticFile(`cuadros/${hora.replace(":", "")}.jpg`)} style={{ position: "absolute", left: dx, top: dy, width: 1080 * E }} />
       <svg width={1080} height={ALTO} style={{ position: "absolute", inset: 0 }}>
-        {Object.entries(D.ciudades).filter(([c]) => c !== z.lugar && Math.hypot(px(D.ciudades[c][0]) - px(z.x), py(D.ciudades[c][1]) - py(z.y)) > 60).map(([c, [x, y]]) => <g key={c}><circle cx={px(x)} cy={py(y)} r={8} fill={C.oro} stroke="#000" strokeWidth={2} />
+        {Object.entries(D.ciudades).filter(([c]) => c !== z.lugar && !(Math.abs(px(D.ciudades[c][0]) - px(z.x)) < 340 && Math.abs(py(D.ciudades[c][1]) - py(z.y)) < 45) && Math.hypot(px(D.ciudades[c][0]) - px(z.x), py(D.ciudades[c][1]) - py(z.y)) > 60).map(([c, [x, y]]) => <g key={c}><circle cx={px(x)} cy={py(y)} r={8} fill={C.oro} stroke="#000" strokeWidth={2} />
           <text x={IZQ[c] ? px(x) - 14 : px(x) + 14} y={py(y) + 9 + (ABAJO[c] || 0)} textAnchor={IZQ[c] ? "end" : "start"} fill="#fff" stroke="#000" strokeWidth={5} paintOrder="stroke" style={{ font: `600 28px ${F}` }}>{c}</text></g>)}
         <circle cx={px(z.x)} cy={py(z.y)} r={40 + 8 * Math.sin(f / 8)} fill="none" stroke="#fff" strokeWidth={6} />
         <text x={px(z.x) + (izq ? -62 : 62)} y={py(z.y) + 13} textAnchor={izq ? "end" : "start"} fill="#fff" stroke="#000" strokeWidth={7} paintOrder="stroke" style={{ font: `800 40px ${F}` }}>{z.km > 12 ? `a ${z.km} km` : z.lugar}</text>
@@ -113,7 +113,7 @@ const Final = () => {
     R.ciudades.length ? `🌧️ Pasaron sobre ${R.ciudades.slice(0, 6).join(", ")}${R.ciudades.length > 6 ? ` y ${R.ciudades.length - 6} más` : ""}` : "Ninguna pasó sobre nuestras ciudades",
     (D.medido || []).length ? `📏 Medido (promedio de estaciones): ${D.medido.slice(0, 4).map(([c, mm]) => `${c} ${num(mm)} mm`).join(" · ")}` : null,
     (D.medido_madrugada || []).length ? `🌙 Madrugada siguiente (00:00 a 06:00), promedio de estaciones: ${D.medido_madrugada.slice(0, 4).map(([c, mm]) => `${c} ${num(mm)} mm`).join(" · ")}` : null,
-    R.nucleos.length ? `📍 Donde más llovió (estimación): ${R.nucleos.map(([l, mm]) => `${l} ${mm} mm`).join(" · ")}` : null,
+    R.nucleos.length ? `📍 Donde más llovió${D.pardig ? " en tierra firme" : ""} (estimación): ${R.nucleos.map(([l, mm]) => `${l} ${mm} mm`).join(" · ")}` : null,
   ].filter(Boolean);
   return <AbsoluteFill style={{ background: C.noche, fontFamily: F, color: C.texto }}>
     <div style={{ position: "absolute", top: 260, left: 70, right: 70 }}>
