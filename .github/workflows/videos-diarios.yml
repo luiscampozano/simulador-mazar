@@ -18,13 +18,14 @@ concurrency: { group: videos-diarios, cancel-in-progress: false }
 jobs:
   videos:
     runs-on: ubuntu-latest
-    timeout-minutes: 160   # 15 nov: 3 videos (25 + 40 + 25 min en el peor caso)
+    timeout-minutes: 160   # 22 dic: lluvia (35) + tormentas (25) + 3D (60) + Mazar (25) en el peor caso
     steps:
+      # sombra_pardig.py la usa acumulada_pardig.py. OJO: dentro de sparse-checkout no van comentarios (22 dic: por eso no se bajaba)
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
             scripts/satelite_ahora.py
-            scripts/sombra_pardig.py   # la usa scripts/videos/acumulada_pardig.py (21 dic: faltaba)
+            scripts/sombra_pardig.py
             scripts/videos
             datos.json
             serie_cenace.json

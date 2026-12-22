@@ -10,7 +10,7 @@ const POR_CUADRO = Math.max(6, Math.min(16, Math.floor((2700 - T_TIT - T_FIN - Z
 const T_MAPA = Math.max(1, D.cuadros.length) * POR_CUADRO;
 export const DURACION = T_TIT + T_MAPA + ZONAS.length * T_ZONA + T_FIN;
 const MAPA_Y = 300;
-const IZQ = { Daule: 1, Guayaquil: 1 }, ABAJO = { Milagro: 26, Guayaquil: 10 };
+const IZQ = { Daule: 1 }, ABAJO = { Milagro: -12, Guayaquil: 30 };
 const SEM = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"], MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const fd = new Date(D.dia + "T12:00:00"), FECHA = `${SEM[fd.getDay()]} ${fd.getDate()} de ${MES[fd.getMonth()]}`;
 const FECHA_T = FECHA[0].toUpperCase() + FECHA.slice(1);
@@ -77,17 +77,19 @@ const Zona = ({ z, i }) => {
         {Object.entries(D.ciudades).filter(([c]) => c !== z.lugar && Math.hypot(px(D.ciudades[c][0]) - px(z.x), py(D.ciudades[c][1]) - py(z.y)) > 60).map(([c, [x, y]]) => <g key={c}><circle cx={px(x)} cy={py(y)} r={8} fill={C.oro} stroke="#000" strokeWidth={2} />
           <text x={IZQ[c] ? px(x) - 14 : px(x) + 14} y={py(y) + 9 + (ABAJO[c] || 0)} textAnchor={IZQ[c] ? "end" : "start"} fill="#fff" stroke="#000" strokeWidth={5} paintOrder="stroke" style={{ font: `600 28px ${F}` }}>{c}</text></g>)}
         <circle cx={px(z.x)} cy={py(z.y)} r={40 + 8 * Math.sin(f / 8)} fill="none" stroke="#fff" strokeWidth={6} />
-        <text x={px(z.x) + (izq ? -62 : 62)} y={py(z.y) + 13} textAnchor={izq ? "end" : "start"} fill="#fff" stroke="#000" strokeWidth={7} paintOrder="stroke" style={{ font: `800 40px ${F}` }}>{z.km > 12 ? `a ${z.km} km de ${z.lugar}` : z.lugar}</text>
+        <text x={px(z.x) + (izq ? -62 : 62)} y={py(z.y) + 13} textAnchor={izq ? "end" : "start"} fill="#fff" stroke="#000" strokeWidth={7} paintOrder="stroke" style={{ font: `800 40px ${F}` }}>{z.km > 12 ? `a ${z.km} km` : z.lugar}</text>
       </svg>
     </div>
     <div style={{ position: "absolute", left: 50, right: 50, top: MAPA_Y + ALTO + 40, background: "rgba(10,14,20,.92)", border: "1px solid rgba(170,190,210,.25)", borderLeft: `8px solid ${C.oro}`, borderRadius: 16, padding: "26px 32px", opacity: aparece(f, 20, 15) }}>
       <div style={{ font: `800 84px/1 ${F}`, color: C.oro }}>{z.mm} mm <span style={{ font: `500 34px ${F}`, color: C.suave }}>en el día (estimación)</span></div>
-      <div style={{ font: `600 36px/1.35 ${F}`, marginTop: 18 }}>Nube más fría encima: {num(z.tope).replace("-", "−")} °C a las {reloj(z.hora)}</div>
+      {z.tope <= -40 && <div style={{ font: `600 36px/1.35 ${F}`, marginTop: 18 }}>Nube más fría encima desde las 06:00: {num(z.tope).replace("-", "−")} °C, a las {reloj(z.hora)}</div>}
+      {D.pardig && <div style={{ font: `500 23px/1.35 ${F}`, color: C.suave, marginTop: 14 }}>{CREDITO}</div>}
     </div>
     <div style={{ position: "absolute", bottom: 50, left: 0, right: 0, textAlign: "center", color: C.suave, font: `500 24px ${F}` }}>@DataLabEc · mientras más fría la nube, más alta; suele ser tormenta más fuerte</div>
   </AbsoluteFill>;
 };
 
+const CREDITO = "Lluvia estimada: PARDIG-NRT © Google (CC BY 4.0), modificada por DataLab Ec, y satélite GOES-19";
 const Titulo = () => {
   const f = useCurrentFrame(), { fps } = useVideoConfig(), s = spring({ frame: f, fps, config: { damping: 200 } });
   const fondo = D.cuadros[Math.floor(D.cuadros.length * 0.6)] || D.cuadros[0];
@@ -109,8 +111,8 @@ const Final = () => {
     `⛈️ ${R.fuertes} llegaron a tormenta fuerte`,
     R.galapagos != null ? `🏝️ ${R.galapagos} más en la zona de Galápagos` : null,
     R.ciudades.length ? `🌧️ Pasaron sobre ${R.ciudades.slice(0, 6).join(", ")}${R.ciudades.length > 6 ? ` y ${R.ciudades.length - 6} más` : ""}` : "Ninguna pasó sobre nuestras ciudades",
-    (D.medido || []).length ? `📏 Medido en estaciones: ${D.medido.slice(0, 4).map(([c, mm]) => `${c} ${num(mm)} mm`).join(" · ")}` : null,
-    (D.medido_madrugada || []).length ? `🌙 Madrugada siguiente (00:00 a 06:00), medido: ${D.medido_madrugada.slice(0, 4).map(([c, mm]) => `${c} ${num(mm)} mm`).join(" · ")}` : null,
+    (D.medido || []).length ? `📏 Medido (promedio de estaciones): ${D.medido.slice(0, 4).map(([c, mm]) => `${c} ${num(mm)} mm`).join(" · ")}` : null,
+    (D.medido_madrugada || []).length ? `🌙 Madrugada siguiente (00:00 a 06:00), promedio de estaciones: ${D.medido_madrugada.slice(0, 4).map(([c, mm]) => `${c} ${num(mm)} mm`).join(" · ")}` : null,
     R.nucleos.length ? `📍 Donde más llovió (estimación): ${R.nucleos.map(([l, mm]) => `${l} ${mm} mm`).join(" · ")}` : null,
   ].filter(Boolean);
   return <AbsoluteFill style={{ background: C.noche, fontFamily: F, color: C.texto }}>
@@ -121,6 +123,7 @@ const Final = () => {
         <div style={{ font: `700 46px/1.15 ${F}` }}>tormentas en el continente{R.desde !== "00:00" ? <div style={{ font: `500 28px ${F}`, color: C.suave }}>contadas desde las {R.desde}</div> : null}</div></div>
       <div style={{ display: "grid", gap: 22, marginTop: 50 }}>{lineas.map(fila)}</div>
     </div>
+    {D.pardig && <div style={{ position: "absolute", bottom: 160, left: 70, right: 70, textAlign: "center", font: `500 24px/1.4 ${F}`, color: C.suave }}>{CREDITO}</div>}
     <div style={{ position: "absolute", bottom: 80, left: 0, right: 0, textAlign: "center", font: `800 46px ${F}`, color: C.texto, opacity: aparece(f, 110, 20) }}>@DataLabEc</div>
   </AbsoluteFill>;
 };

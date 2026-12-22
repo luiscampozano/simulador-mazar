@@ -40,7 +40,7 @@ def h24(hl):
 
 
 def medido(dia, h0, h1):
-    """[[ciudad, mm promedio de estaciones, nº de estaciones]] de h0 a h1 (horas del día), solo estaciones con ≥ 80 % de las horas.
+    """[[ciudad, mm promedio de estaciones, nº de estaciones]] de h0 a h1 (horas del día), solo estaciones con ≥ 90 % de las horas (todas, si son 6 o menos).
     Los aeropuertos no entran: su lluvia es una intensidad estimada, no milímetros medidos."""
     horas = [f"{h:02d}" for h in range(h0, h1)]; out = []
 
@@ -53,7 +53,7 @@ def medido(dia, h0, h1):
         for k, e in ((j.get("estaciones") or {}).get(dia) or {}).items():
             if "aeropuerto" in (str(k) + str(e.get("n"))).lower() or (e.get("km") is not None and e["km"] > 15): continue
             v = [e["h"][h][0] for h in horas if h in e.get("h", {}) and isinstance(e["h"][h][0], (int, float))]
-            if len(v) >= 0.8 * len(horas): t.append(sum(v))
+            if len(v) >= (len(horas) if len(horas) <= 6 else 0.9 * len(horas)): t.append(sum(v))
         return [c, round(sum(t) / len(t), 1), len(t)] if t else None
     with ThreadPoolExecutor(4) as ex:
         out = [x for x in ex.map(una, CIUDADES_OBS) if x and x[1] >= 0.5]
@@ -125,7 +125,7 @@ def main():
         hora_fin = max([x for x in fr if x < "24:00"], default="23:50")
         notas.append([min(hora_fin, max((p[2] for p in next(t["p"] for t in tor if t["id"] == grande["id"])), default="12:00")), txt])
     if any(x >= "24:00" for x in fr):
-        notas.append(["24:00", f"Empieza el {SEM[(datetime.fromisoformat(DIA) + timedelta(days=1)).weekday()]}: así siguió la madrugada"])
+        notas.append(["24:00", f"Empieza el {SEM[(datetime.fromisoformat(DIA) + timedelta(days=1)).weekday()]}: así siguió la madrugada (las tormentas se numeran de nuevo)"])
     vistas = {}
     for n_ in notas: vistas.setdefault(n_[0], n_)
     notas = sorted(vistas.values())
@@ -142,12 +142,12 @@ def main():
         k, h = min(v); nh = [q for q, _ in esc]; c = nh.index(h); s0 = max(0, min(c - 12, len(nh) - 25))
         zonas.append({"lugar": x["lugar"], "km": x.get("km"), "mm": x["mm"], "x": round(X(x["lon"]), 1), "y": round(Y(x["lat"]), 1), "hora": h, "tope": round(k), "cuadros": nh[s0:s0 + 25]})
     med = medido(DIA, 0, 24); mad = medido(otro, 0, MADRUGADA) if any(x >= "29:00" for x in fr) else []
-    out = {"dia": DIA, "zonas": zonas, "medido": med[:5], "medido_madrugada": mad[:5], "W": W, "H": H, "cuadros": fr, "tormentas": tor, "grande": grande and grande["id"], "notas": notas,
+    out = {"dia": DIA, "zonas": zonas, "pardig": "PARDIG" in ((A or {}).get("fuente") or ""), "medido": med[:5], "medido_madrugada": mad[:5], "W": W, "H": H, "cuadros": fr, "tormentas": tor, "grande": grande and grande["id"], "notas": notas,
            "ciudades": {k: [round(X(lo)), round(Y(la))] for k, (la, lo) in ciu.items()},
            "resumen": {"continente": len(T), "fuertes": sum(1 for s in T if s.get("nivel_max") == "tormenta fuerte"),
                        "galapagos": len(G.get("tormentas") or []) if G.get("dia") == DIA else None,
                        "ciudades": ciudades, "desde": E_.get("desde", "00:00"),
-                       "nucleos": [[x["lugar"], x["mm"]] for x in (A or {}).get("nucleos", [])[:3]]}}
+                       "nucleos": [[("cerca de " if (x.get("km") or 0) > 12 else "") + x["lugar"], x["mm"]] for x in (A or {}).get("nucleos", [])[:3]]}}
     json.dump(out, open(os.path.join(PRO, "src", "datos.json"), "w"), ensure_ascii=False)
     print(DIA, len(fr), "cuadros,", len(T), "tormentas; notas:", notas, "· zonas:", [(z["lugar"], z["mm"], z["hora"], z["tope"]) for z in zonas], "· medido:", med[:5], "· madrugada:", mad[:5])
 
