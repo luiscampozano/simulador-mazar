@@ -42,6 +42,8 @@ PUEBLOS = {"Naranjal": (-2.67, -79.62), "Balzar": (-1.36, -79.90), "El Empalme":
            "Bahía de Caráquez": (-0.60, -80.42), "Muisne": (0.61, -80.02), "San Lorenzo": (1.29, -78.84), "Rocafuerte": (-0.92, -80.45),
            "Tosagua": (-0.79, -80.23), "Calceta": (-0.85, -80.16), "Flavio Alfaro": (-0.40, -79.90), "Paján": (-1.56, -80.43),
            "Olmedo": (-1.40, -80.21), "Lomas de Sargentillo": (-1.88, -80.08), "Isidro Ayora": (-1.88, -80.15),
+           "Jama": (-0.20, -80.26), "Canoa": (-0.464, -80.456), "San Vicente": (-0.59, -80.41), "Montecristi": (-1.05, -80.66), "Santa Ana": (-1.21, -80.37),
+           "Borbón": (1.09, -78.99), "Junín": (-0.93, -80.21), "Manglaralto": (-1.85, -80.75), "Pichincha": (-1.05, -79.82),
            "Puerto Bolívar": (-3.27, -80.00), "Ponce Enríquez": (-3.05, -79.74), "Marcelino Maridueña": (-2.20, -79.42)}
 
 
@@ -55,15 +57,34 @@ def bajar(url, t=120):
         return r.read()
 
 
+def en_tierra():
+    """Función (lat, lon) → True si el punto está en tierra firme (Natural Earth 1:50 M, dominio público; la costa es aproximada, ± unos km)."""
+    G = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ecuador_ne50m.geojson"), encoding="utf8"))
+    pol = []
+    for f in G.get("features", [G]):
+        g = f.get("geometry", f); pol += [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]
+
+    def dentro(la, lo):
+        for p in pol:
+            r = p[0]; c = False
+            for (x1, y1, *_), (x2, y2, *_) in zip(r, r[1:] + r[:1]):
+                if (y1 > la) != (y2 > la) and lo < (x2 - x1) * (la - y1) / (y2 - y1) + x1: c = not c
+            if c: return True
+        return False
+    return dentro
+
+
 def nucleos_ciudades(tot, n0, o0, paso):
     """Igual que la lluvia 3D: máximos ≥ 60 km entre sí, ≤ 40 km de un lugar conocido, solo la Costa; total por ciudad."""
     L = {**CIUDADES, **PUEBLOS}
     la = n0 - paso * (np.arange(tot.shape[0]) + 0.5); lo = o0 + paso * (np.arange(tot.shape[1]) + 0.5)
+    tierra = en_tierra()   # 22 dic: "Pedernales 152 mm" y "Manta 84 mm" eran puntos en el mar; los primeros lugares son solo de tierra firme
     nuc = []
     for idx in np.argsort(tot, axis=None)[::-1]:
         i, j = divmod(int(idx), tot.shape[1])
         if tot[i, j] < 15 or len(nuc) >= 6: break
         if not (-81.3 <= lo[j] <= -78.8 and -4.0 <= la[i] <= 1.3): continue
+        if not tierra(la[i], lo[j]): continue
         nom, d = min(((k, km(la[i], lo[j], *v)) for k, v in L.items()), key=lambda x: x[1])
         if d > 40: continue
         if all(km(la[i], lo[j], x["lat"], x["lon"]) >= 60 for x in nuc):
@@ -128,10 +149,18 @@ def main():
     json.dump(A, open(fd, "w"), ensure_ascii=False, separators=(",", ":"))
     html = html.replace(FIRMA_VIEJA, FIRMA_NUEVA)
     # Luis 19 dic: los primeros lugares son estimación (PARDIG también falla a veces: 18 dic Esmeraldas 159,7 vs 14,8 medido)
-    html = html.replace('<div id="top"></div>', '<div style="font-size:12px;opacity:.8;margin:6px 0 2px">Donde más llovió (estimación):</div><div id="top"></div>', 1)
+    html = html.replace('<div id="top"></div>', '<div style="font-size:12px;opacity:.8;margin:6px 0 2px">Donde más llovió en tierra firme (estimación):</div><div id="top"></div>', 1)
     html = re.sub(r'<div class="txt">Donde más alto, más llovió\..*?</div>',
                   '<div class="txt">Donde más alto, más llovió. Estimación PARDIG-NRT (Google, experimental) repartida por hora con el satélite '
                   'GOES-19 y ajustada con estaciones del Inamhi cerca de las ciudades. Es una estimación.</div>', html, count=1, flags=re.S)
+    # si el punto está lejos del pueblo, decirlo ("cerca de …")
+    CE = '${x.km > 12 ? "cerca de " : ""}'
+    for v, nv in (("(A.nucleos || []).slice(0, 3)", "(A.nucleos || []).slice(0, 6)"),                      # el video recorre hasta 6 lugares…
+                  ('getElementById("top").innerHTML = NUC.map(', 'getElementById("top").innerHTML = NUC.slice(0, 3).map('),   # …y la lista muestra 3
+                  ("<span>${x.lugar}<small>", "<span>" + CE + "${x.lugar}<small>"),
+                  ("<span>${escH(x.lugar)} ${x.mm} mm", "<span>" + CE + "${escH(x.lugar)} ${x.mm} mm")):
+        if v in html: html = html.replace(v, nv, 1)
+        else: print("aviso: la página cambió, no encontré", v[:50])
     open(fp, "w", encoding="utf8").write(html)
     print(f"PARDIG {dia}: {n}/96 · máx {A['max_mm']} mm · núcleos", [(x["lugar"], x["mm"]) for x in nuc], "· ciudades", ciu)
 

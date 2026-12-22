@@ -67,7 +67,7 @@ const Zona = ({ z, i }) => {
   const px = v => v * E + dx, py = v => v * E + dy, izq = px(z.x) > 700;
   return <AbsoluteFill style={{ background: C.noche, fontFamily: F, color: C.texto }}>
     <div style={{ position: "absolute", top: 70, left: 60, right: 60, display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
-      <div><div style={{ font: `800 26px ${F}`, letterSpacing: ".16em", color: C.acento }}>DONDE MÁS LLOVIÓ · {i + 1} DE {ZONAS.length}</div>
+      <div><div style={{ font: `800 26px ${F}`, letterSpacing: ".16em", color: C.acento }}>DONDE MÁS LLOVIÓ{D.pardig ? " EN TIERRA FIRME" : ""} · {i + 1} DE {ZONAS.length}</div>
         <div style={{ font: `800 56px/1.05 ${F}`, marginTop: 10 }}>{z.km > 12 ? `Cerca de ${z.lugar}` : z.lugar}</div></div>
       <div style={{ font: `600 76px/1 ${MONO}`, fontVariantNumeric: "tabular-nums" }}>{reloj(hora)}</div>
     </div>
@@ -113,7 +113,7 @@ const Final = () => {
     R.ciudades.length ? `🌧️ Pasaron sobre ${R.ciudades.slice(0, 6).join(", ")}${R.ciudades.length > 6 ? ` y ${R.ciudades.length - 6} más` : ""}` : "Ninguna pasó sobre nuestras ciudades",
     (D.medido || []).length ? `📏 Medido (promedio de estaciones): ${D.medido.slice(0, 4).map(([c, mm]) => `${c} ${num(mm)} mm`).join(" · ")}` : null,
     (D.medido_madrugada || []).length ? `🌙 Madrugada siguiente (00:00 a 06:00), promedio de estaciones: ${D.medido_madrugada.slice(0, 4).map(([c, mm]) => `${c} ${num(mm)} mm`).join(" · ")}` : null,
-    R.nucleos.length ? `📍 Donde más llovió (estimación): ${R.nucleos.map(([l, mm]) => `${l} ${mm} mm`).join(" · ")}` : null,
+    R.nucleos.length ? `📍 Donde más llovió${D.pardig ? " en tierra firme" : ""} (estimación): ${R.nucleos.map(([l, mm]) => `${l} ${mm} mm`).join(" · ")}` : null,
   ].filter(Boolean);
   return <AbsoluteFill style={{ background: C.noche, fontFamily: F, color: C.texto }}>
     <div style={{ position: "absolute", top: 260, left: 70, right: 70 }}>
