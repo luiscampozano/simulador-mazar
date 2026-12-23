@@ -30,9 +30,17 @@ PENSAR_ARGON = 8000
 # Revisar thoughtsTokenCount y "fin" del lote del 21–22 dic: si Argon piensa también los 32.000, cambiar de enfoque.
 
 
-def _config(m):
+# Auditor 23 dic: el lote del 22 dic también terminó MAX_TOKENS con thoughtsTokenCount = 32.001 (= el límite): en lote Argon piensa hasta
+# agotar cualquier límite (5 lotes vacíos seguidos, 18–22 dic). En llamada directa Argon sí responde (detector del clima, 23 dic, con
+# 18.000 y sin thinkingConfig). Cambio de enfoque: si el lote vuelve vacío por MAX_TOKENS, en la misma corrida se hace UNA llamada directa
+# (sin thinkingConfig, como el detector). Costo extra máximo ~US$ 0,3–0,5 ese día; los topes del mes (gasto_gemini.py) se respetan igual.
+
+
+def _config(m, directo=False):
     if "flash" in m:
         return {"temperature": 0.6, "maxOutputTokens": 24000}
+    if directo:
+        return {"temperature": 0.6, "maxOutputTokens": SALIDA_ARGON}
     return {"temperature": 0.6, "maxOutputTokens": SALIDA_ARGON, "thinkingConfig": {"thinkingBudget": PENSAR_ARGON}}
 
 
@@ -44,7 +52,7 @@ def leer(p, n=60000):
         return f"(no se pudo leer {p}: {e})"
 
 
-def gemini(texto):
+def gemini(texto, directo=False):
     import urllib.request, urllib.error, time
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key: return None, None
@@ -52,8 +60,8 @@ def gemini(texto):
         # auditor 22 nov: con Flash (por el tope) las respuestas del 20–22 nov llegaron cortadas a ~600 caracteres (el
         # razonamiento interno se come los 6.000 tokens de salida) → "respuesta sin JSON". Flash cobra poco por token.
         cuerpo = json.dumps({"contents": [{"role": "user", "parts": [{"text": texto}]}],
-                             "generationConfig": _config(m)}).encode()
-        for i in range(3):
+                             "generationConfig": _config(m, directo)}).encode()
+        for i in range(1 if directo else 3):   # revisor 23 dic: el respaldo directo hace un solo intento por modelo (cabe en el timeout)
             if i: time.sleep(20 * i)
             try:
                 req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent", data=cuerpo,
@@ -267,7 +275,15 @@ def recoger():
         if not texto:
             mot = c0.get("finishReason") or (resp_obj.get("promptFeedback") or {}).get("blockReason") or "no lo dice"
             extra["estado_extra"] = f"el lote terminó sin texto (motivo: {mot})"
-        os.remove(F_LOTE); _procesar_seguro(p, texto or None, extra); return None
+        os.remove(F_LOTE); _procesar_seguro(p, texto or None, extra)
+        if not texto and c0.get("finishReason") == "MAX_TOKENS":   # auditor 23 dic: ver nota junto a _config
+            try:
+                print("lote vacío por MAX_TOKENS: se hace una llamada directa")
+                modelo, resp = gemini(armar_texto(), directo=True)
+                procesar(datetime.now(EC).date().isoformat(), modelo, resp, {"via": "llamada directa tras lote vacío (MAX_TOKENS)"})
+            except Exception as e:
+                print("llamada directa tras lote vacío falló:", e, file=sys.stderr)
+        return None
     if any(x in est for x in ("FAILED", "CANCELLED", "EXPIRED", "ERROR_CONSULTA")) or edad_h > 26:
         os.remove(F_LOTE)
         if edad_h > 26 and "ERROR" not in est:

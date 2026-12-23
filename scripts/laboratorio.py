@@ -871,6 +871,8 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     except Exception as e: log(f"Laboratorio: lluvia_coca_pron no se guardó: {e}")
     try: _registrar_feriado_mazar(ts, log)   # cerebro 22 dic: Mazar y complejo Paute del titular en Navidad y Año Nuevo vs Celec (solo registro)
     except Exception as e: log(f"Laboratorio: feriado_mazar no se guardó: {e}")
+    try: _registrar_paro_ccs_paute(ts, mod, log)   # cerebro 23 dic: días con paro de Coca Codo, cuánto cubrió el Paute y Mazar Celec (solo registro)
+    except Exception as e: log(f"Laboratorio: paro_ccs_paute no se guardó: {e}")
     reg = _leer(F_PRED, {"corridas": []})
     reg["corridas"] = [x for x in reg["corridas"] if x["ts"] != ts] + [
         {"ts": ts, "cota": datos["cota"], "tray": tray, "rasgos": _rasgos(P, ctx, mod, datos)}]
@@ -8523,3 +8525,45 @@ def _registrar_feriado_mazar(ts, log=print):
                                 "22 dic). Para convertir MWh a cota usar la kmz de la cota del día (30–33 MWh por m³/s·día), no 27,5.",
                                 "filas": L}, compacto=True)
     log(f"Laboratorio: feriado_mazar: {len(L)} filas")
+
+
+F_PARO_CCS_PAUTE = os.path.join(DIR, "paro_ccs_paute.json")
+
+
+def _registrar_paro_ccs_paute(ts, mod, log=print):
+    """paro_ccs_paute (líder de Mazar 23 dic; solo registro; Gemini Neon: medir cubre_paute 0 frente a 0,3): cada día en que el robot
+    marca ccs_paro.paro = true, guarda de la PRIMERA y de la ÚLTIMA corrida con paro los MW que faltaron de Coca Codo (posible − real),
+    el Paute real contra paute_sin_paro, cubre_paute (el que usa el robot, con piso 0,3) y cubre_bruto = (Paute real − sin paro) / hueco,
+    sin piso ni techo; y cuando llega el Celec diario, el MWh de Mazar de ese día y del siguiente. El 23 dic el Paute dio 359–367 MW frente
+    a 512 sin paro: el robot supone que cubre el 30 %. Solo lee lo que el robot ya calculó (sin datos del futuro)."""
+    R = _leer(F_PARO_CCS_PAUTE, {}) or {}
+    filas = {f["dia"]: f for f in (R.get("filas") or []) if isinstance(f, dict) and f.get("dia")}
+    pr = (mod or {}).get("ccs_paro") or {}
+    if (pr.get("paro") or pr.get("recuperado")) and pr.get("dia"):   # revisor 23 dic: también los paros que el robot ya da por recuperados
+        pos, real = pr.get("posible_mw"), pr.get("real_mw")
+        hueco = round(float(pos) - float(real)) if isinstance(pos, (int, float)) and isinstance(real, (int, float)) else None
+        pr_real, ps = pr.get("paute_real_mw"), pr.get("paute_sin_paro_mw")
+        bruto = round((float(pr_real) - float(ps)) / hueco, 3) if isinstance(pr_real, (int, float)) and isinstance(ps, (int, float)) \
+            and hueco and hueco > 50 else None
+        foto = {"corrida": ts, "recuperado": bool(pr.get("recuperado")), "horas": pr.get("horas"), "fraccion": pr.get("fraccion"), "faltan_mw": hueco, "paute_real_mw": pr_real,
+                "paute_sin_paro_mw": ps, "cubre_paute": pr.get("cubre_paute"), "cubre_bruto": bruto}
+        f = filas.setdefault(pr["dia"], {"dia": pr["dia"], "primera": foto, "corridas_con_paro": 0})
+        if (f.get("ultima") or {}).get("corrida") != ts: f["corridas_con_paro"] = int(f.get("corridas_con_paro") or 0) + 1
+        f["ultima"] = foto
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    for f in filas.values():
+        sig = (datetime.fromisoformat(f["dia"]).date() + timedelta(days=1)).isoformat()
+        for k, d in (("mazar_mwh_celec", f["dia"]), ("mazar_mwh_celec_siguiente", sig)):
+            x = cel.get(d) or {}
+            if isinstance(x.get("maz"), (int, float)): f[k] = round(float(x["maz"]), 1)
+        x = cel.get(f["dia"]) or {}
+        if all(isinstance(x.get(c), (int, float)) for c in ("maz", "mol", "sop")):
+            f["paute_mw_celec"] = round((float(x["maz"]) + float(x["mol"]) + float(x["sop"])) / 24.0, 1)
+    L = sorted(filas.values(), key=lambda f: f["dia"])[-120:]
+    _escribir(F_PARO_CCS_PAUTE, {"actualizado": ts,
+                                 "que_es": "Días con paro de Coca Codo (ccs_paro.paro): MW que faltaron, Paute real frente a sin paro, "
+                                 "cubre_paute del robot (piso 0,3) y cubre_bruto sin piso, primera y última corrida con paro; Mazar MWh "
+                                 "Celec del día y del siguiente y Paute MW Celec del día. Solo registro (líder de Mazar 23 dic).",
+                                 "filas": L}, compacto=True)
+    log(f"Laboratorio: paro_ccs_paute: {len(L)} días")
+

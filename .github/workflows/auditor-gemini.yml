@@ -14,7 +14,7 @@ concurrency: { group: auditor-gemini, cancel-in-progress: false }
 jobs:
   proponer:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30   # auditor 23 dic: la llamada directa tras un lote vacío puede tardar (3 × 240 s por modelo)
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
