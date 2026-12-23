@@ -1,0 +1,19 @@
+{
+ "fecha": "2026-12-23",
+ "modelo": "gemini-4-argon",
+ "gasto_mes_usd": 3.144,
+ "lote": {
+  "nombre": "batches/clvixznqfv2uuwrj2fr7qfmz04rfklylouz1",
+  "enviado": "2026-12-23T14:38-05:00",
+  "recogido": "2026-12-23T15:45-05:00",
+  "estado_lote": "BATCH_STATE_SUCCEEDED",
+  "fin": "MAX_TOKENS",
+  "tokens": {
+   "promptTokenCount": 108046,
+   "candidatesTokenCount": 2524,
+   "thoughtsTokenCount": 29476
+  }
+ },
+ "estado": "respuesta sin JSON",
+ "crudo": "{\"propuestas\": [{\"id\": \"paute_adelanto_12h\", \"nombre\": \"Adelanto de 12 h en la serie de entrada del Paute\", \"hipotesis\": \"Adelantar medio día la serie relativa de caudal de Mazar (promedio entre cada día y el siguiente) corrige el atraso de discretización diaria y de Euler explícito, reduciendo el error a 1–3 días tanto en arranques de crecida como en recesiones sin empeorar a 7 y 14 días.\", \"promocion\": \"luis\", \"por_que\": \"En robot.py, serie_caudal_paute fija serie[0] = 1,0 (dejando toda la lluvia de hoy y la recesión natural para serie[1]) y simular_py integra el primer día en t = 0, 0,25, 0,50 y 0,75 ponderando 62,5 % serie[0] y 37,5 % serie[1], lo que atrasa ~12–15 h el caudal. Ese rezago explica los dos mayores fallos de la semana en datos.json: quedarse corto al arrancar la crecida del 20 dic (mediana de error 1,26 m) y pasarse de largo al caer el pico del 22–23 dic (error +0,43 a +0,89 m en recientes_1d). Evaluar cada paso en el punto medio diario (0,5·s[i] + 0,5·s[i+1]) mete más agua cuando la serie sube y frena antes cuando recesiona, manteniendo casi intacto el balance a 7 y 14 días.\", \"codigo\": \"def c_paute_adelanto_12h(P, ctx, mod):\\n    if P.get(\\\"wPaute\\\") != \\\"auto\\\":\\n        return None\\n    s = ctx.get(\\\"serieMazar\\\")\\n    if not isinstance(s, list) or len(s) < 3:\\n        return None\\n    if any(x is None or isinstance(x, bool) for x in s):\\n        return None\\n    nueva = [round(0.5 * (s[i] * 1.0) + 0.5 * (s[i + 1] * 1.0), 4) for i in range(len(s) - 1)]\\n    nueva.append(round(s[-1] * 1.0, 4))\\n    if all(abs(a * 1.0 - b) < 1e-4 for a, b in zip(s, nueva)):\\n        return None\\n    ctx[\\\"serieMazar\\\"] = nueva\\n    return P, ctx, {\\\"serieMazar\\\": nueva}\"}, {\"id\": \"otras_amortiguado_95_105\", \"nombre\": \"Otras hidroeléctricas amortiguadas en ±5 %\", \"hipotesis\": \"Amortiguar al 25 % y acotar entre 0,95 y 1,05 la variación proyectada del bloque de otras hidroeléctricas evita descargar artificialmente a Mazar cuando GloFAS proyecta recesiones tras crecidas, bajando el sesgo pesimista de 1 a 14 días.\", \"promocion\": \"luis\", \"por_que\": \"El marcador del 23 dic muestra un sesgo pesimista sistemático y creciente en el titular: -0,189 m a 1 día, -0,771 m a 3 días, -1,120 m a 7 días y -7,804 m a 14 días. Con ríos altos en diciembre, GloFAS proyecta caídas desde el pico que llevan el factor del Coca hasta 0,80 y bajan la serie de los tres ríos orientales, quitándole 200–350 MW a P['other'] (y cargándoselos a Paute) pese a que las centrales de pasada siguen cerca de saturación y los embalses de la Costa no siguen al río Coca. Al concentrar el factor total en otrasRios con frac = 1,0, amortiguado al 25 % en [0,95; 1,05], se recortan tanto esas caídas ficticias como los picos exagerados manteniendo paridad exacta con modelo.js.\", \"codigo\": \"def c_otras_amortiguado_95_105(P, ctx, mod):\\n    if P.get(\\\"wCoca\\\") != \\\"auto\\\":\\n        return None\\n    oth = P.get(\\\"other\\\")\\n    if oth is None or isinstance(oth, bool) or oth <= 0:\\n        return No"
+}
