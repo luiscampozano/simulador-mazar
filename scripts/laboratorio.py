@@ -713,6 +713,59 @@ def factor_memoria_titular(aplicados):
     return f
 
 
+def c_memoria_shock_reciente(P, ctx, mod):
+    mem = ctx.get("memoria")
+    if not isinstance(mem, list) or not mem:
+        return None
+    ac = mod.get("aciertos") or {}
+    rec = [x for x in (ac.get("recientes_1d") or []) if isinstance(x.get("err"), (int, float))]
+    if len(rec) < 3:
+        return None
+    ult = rec[-4:]
+    err_medio = sum(abs(x["err"]) for x in ult) / len(ult)
+    if err_medio < 0.8:
+        return None
+    nueva = [round(float(v) * (0.2 if d < 2 else 0.5), 2) for d, v in enumerate(mem)]
+    ctx["memoria"] = nueva
+    return P, ctx, {"memoria": nueva}
+
+
+CANDIDATOS["memoria_shock_reciente"] = {"f": c_memoria_shock_reciente, "promocion": "luis", "origen": "Gemini 2026-12-24", "nombre": "Atenuación de memoria tras desvío reciente > 0.8 m", "hipotesis": "Cuando el error absoluto medio de las últimas 4 verificaciones a 1 día supera 0.80 m, reducir la memoria de 48 h al 20 % en los días 0–1 y al 50 % después disminuye el error por inercia de régimen sin perder estabilidad a mediano plazo."}
+
+
+def c_autoajuste_neutro_cota_alta(P, ctx, mod):
+    cota = float(ctx.get("cota") or 0.0)
+    if cota < 2128.0:
+        return None
+    actual = float(ctx.get("ajuste") or 1.0)
+    if abs(actual - 1.0) < 0.001:
+        return None
+    ctx["ajuste"] = 1.0
+    return P, ctx, {"ajuste": 1.0}
+
+
+CANDIDATOS["autoajuste_neutro_cota_alta"] = {"f": c_autoajuste_neutro_cota_alta, "promocion": "auto", "origen": "Gemini 2026-12-24", "nombre": "Autoajuste neutro con cota >= 2.128 m", "hipotesis": "Con la cota de Mazar en o sobre 2.128 m s. n. m., fijar el factor de autoajuste en 1.0 neutraliza el pesimismo estructural a 7–14 días provocado por extrapolar dinámicas de estiaje crítico a un embalse con amplia superficie."}
+
+
+def c_sin_mem_coca_dia2(P, ctx, mod):
+    s = mod.get("serieCocaRio")
+    if not s or len(s) < 3:
+        return None
+    actual = ctx.get("serieCoca") or s
+    nueva_coca = list(actual)
+    L = min(len(actual), len(s))
+    if L > 2:
+        nueva_coca[2] = round((actual[2] + s[2]) / 2.0, 4)
+    for d in range(3, L):
+        nueva_coca[d] = float(s[d])
+    ctx["memoria"] = None
+    ctx["serieCoca"] = nueva_coca
+    return P, ctx, {"memoria": None, "serieCoca": nueva_coca}
+
+
+CANDIDATOS["sin_mem_coca_dia2"] = {"f": c_sin_mem_coca_dia2, "promocion": "luis", "origen": "Gemini 2026-12-24", "nombre": "Sin memoria + río Coca real desde día 2", "hipotesis": "Eliminar la memoria de 48 h y aplicar el pronóstico del río Coca real solo desde el día 2 combina la reducción del rezago a corto plazo con la menor sobreestimación de bajada del Coca a 7–14 días sin distorsionar el día 1."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})
