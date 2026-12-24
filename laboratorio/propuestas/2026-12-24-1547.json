@@ -1,0 +1,92 @@
+{
+ "fecha": "2026-12-24",
+ "modelo": "gemini-3.8-flash",
+ "gasto_mes_usd": 3.532,
+ "via": "llamada directa tras lote vacío o cortado (MAX_TOKENS)",
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "memoria_shock_reciente",
+    "nombre": "Atenuación de memoria tras desvío reciente > 0.8 m",
+    "hipotesis": "Cuando el error absoluto medio de las últimas 4 verificaciones a 1 día supera 0.80 m, reducir la memoria de 48 h al 20 % en los días 0–1 y al 50 % después disminuye el error por inercia de régimen sin perder estabilidad a mediano plazo.",
+    "promocion": "luis",
+    "por_que": "En las últimas 8 verificaciones de 1 día (recientes_1d al 24 dic), el titular viene sobreestimando la cota persistentemente entre +1.57 m y +1.65 m (cota real ~2130.15 m vs predicha ~2131.73 m). La memoria de 48 h asume estacionariedad del error, arrastrando proyecciones altas de días previos e impidiendo que el titular ajuste el cambio de régimen. Atenuar la memoria selectivamente cuando el error reciente supera 0.80 m limpia este rezago de inmediato.",
+    "codigo": "def c_memoria_shock_reciente(P, ctx, mod):\n    mem = ctx.get(\"memoria\")\n    if not isinstance(mem, list) or not mem:\n        return None\n    ac = mod.get(\"aciertos\") or {}\n    rec = [x for x in (ac.get(\"recientes_1d\") or []) if isinstance(x.get(\"err\"), (int, float))]\n    if len(rec) < 3:\n        return None\n    ult = rec[-4:]\n    err_medio = sum(abs(x[\"err\"]) for x in ult) / len(ult)\n    if err_medio < 0.8:\n        return None\n    nueva = [round(float(v) * (0.2 if d < 2 else 0.5), 2) for d, v in enumerate(mem)]\n    ctx[\"memoria\"] = nueva\n    return P, ctx, {\"memoria\": nueva}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2130.65,
+     2138.08,
+     2148.5
+    ],
+    "candidato_1_7_14": [
+     2130.62,
+     2138.06,
+     2149.23
+    ],
+    "cambios_mod": [
+     "memoria"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "autoajuste_neutro_cota_alta",
+    "nombre": "Autoajuste neutro con cota >= 2.128 m",
+    "hipotesis": "Con la cota de Mazar en o sobre 2.128 m s. n. m., fijar el factor de autoajuste en 1.0 neutraliza el pesimismo estructural a 7–14 días provocado por extrapolar dinámicas de estiaje crítico a un embalse con amplia superficie.",
+    "promocion": "auto",
+    "por_que": "El marcador del 24 dic muestra un sesgo pesimista extremo a largo plazo (-1.19 m a 7 días, -2.58 m a 10 días y -6.80 m a 14 días). A cota 2130 m, el área del embalse ronda los 7.0 hm³/m frente a ~3.8 hm³/m a 2115 m, por lo que un autoajuste acelerador (kA > 1.0) castiga el balance hídrico multiplicando bajadas que físicamente corresponden a amortiguación en cotas altas. Fijar kA = 1.0 mientras la cota esté >= 2128 m evita este hundimiento ficticio sin alterar la protección en niveles críticos.",
+    "codigo": "def c_autoajuste_neutro_cota_alta(P, ctx, mod):\n    cota = float(ctx.get(\"cota\") or 0.0)\n    if cota < 2128.0:\n        return None\n    actual = float(ctx.get(\"ajuste\") or 1.0)\n    if abs(actual - 1.0) < 0.001:\n        return None\n    ctx[\"ajuste\"] = 1.0\n    return P, ctx, {\"ajuste\": 1.0}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2130.65,
+     2138.08,
+     2148.5
+    ],
+    "candidato_1_7_14": [
+     2130.65,
+     2138.08,
+     2148.5
+    ],
+    "cambios_mod": [
+     "ajuste"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "sin_mem_coca_dia2",
+    "nombre": "Sin memoria + río Coca real desde día 2",
+    "hipotesis": "Eliminar la memoria de 48 h y aplicar el pronóstico del río Coca real solo desde el día 2 combina la reducción del rezago a corto plazo con la menor sobreestimación de bajada del Coca a 7–14 días sin distorsionar el día 1.",
+    "promocion": "luis",
+    "por_que": "En el marcador del 24 dic, coca_rio_real supera ampliamente al titular a 7 días (error 2.981 vs 3.158 m), 10 días (3.777 vs 4.585 m) y 14 días (6.175 vs 7.139 m), pero empata a 1 día (0.662 vs 0.655 m). A su vez, sin_memoria supera al titular a 2 y 3 días (1.410 vs 1.632 m a 3 días, -13.6 %). Aplicar el Coca real desde el día 2 junto con sin_memoria elimina el desfase de 48 h a corto plazo y captura íntegra la ganancia del río real en horizontes medios y largos.",
+    "codigo": "def c_sin_mem_coca_dia2(P, ctx, mod):\n    s = mod.get(\"serieCocaRio\")\n    if not s or len(s) < 3:\n        return None\n    actual = ctx.get(\"serieCoca\") or s\n    nueva_coca = list(actual)\n    L = min(len(actual), len(s))\n    if L > 2:\n        nueva_coca[2] = round((actual[2] + s[2]) / 2.0, 4)\n    for d in range(3, L):\n        nueva_coca[d] = float(s[d])\n    ctx[\"memoria\"] = None\n    ctx[\"serieCoca\"] = nueva_coca\n    return P, ctx, {\"memoria\": None, \"serieCoca\": nueva_coca}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2130.65,
+     2138.08,
+     2148.5
+    ],
+    "candidato_1_7_14": [
+     2130.62,
+     2137.99,
+     2149.91
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieCoca"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  }
+ ],
+ "estado": "3 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-24-memoria_shock_reciente"
+}
