@@ -7968,9 +7968,15 @@ def _registrar_reparto_amaluza_dia(ts, par, log=print):
         u = [(0.0, 0.0)] + [(h, float(x.get("Sopladora") or 0)) for h, x in _acum_cenace(d1)]
         mw = [(v1 - v0) / (h1 - h0) for (h0, v0), (h1, v1) in zip(u, u[1:]) if h1 - h0 >= 0.5]
         if mw: sop = max([round(max(mw))] + ([sop] if isinstance(sop, (int, float)) else []))
+        # cerebro 24 dic: cota de Amaluza al empezar el día (= la del parte Celec del día anterior, que es la del cierre) y MW medio de
+        # Mazar de 00 a 06 h (Cenace por hora; solo se guarda ~4 días, así que lo ya visto se conserva como sopladora_max_mw)
+        maz06 = (previo.get(d1) or {}).get("mazar_00a06_mw")
+        p06 = [(h, float(x.get("Mazar"))) for h, x in _acum_cenace(d1, h_max=6.0) if h >= 4.5 and isinstance(x.get("Mazar"), (int, float))]
+        if p06: maz06 = round(p06[-1][1] / p06[-1][0], 1)
         filas.append({"dia": d1, "paute_mw": round(paute, 1), "q": round(q, 1), "am": round(float(x1["am"]), 2), "salida_balance": round(sal, 1),
                       "salida_modelo": round(mod_q, 1), "faltante": round(sal - mod_q, 1),
-                      "amaluza_m3s": round((vam(float(x1["am"])) - vam(float(x0["am"]))) / 0.0864, 1), "sopladora_max_mw": sop})
+                      "amaluza_m3s": round((vam(float(x1["am"])) - vam(float(x0["am"]))) / 0.0864, 1), "sopladora_max_mw": sop,
+                      "am_00h": round(float(x0["am"]), 2), "mazar_00a06_mw": maz06})
     for f0, f1 in zip(filas, filas[1:]):
         if (datetime.fromisoformat(f1["dia"]) - datetime.fromisoformat(f0["dia"])).days == 1:
             f1["faltante_2d"] = round((f0["faltante"] + f1["faltante"]) / 2, 1)
@@ -7979,13 +7985,18 @@ def _registrar_reparto_amaluza_dia(ts, par, log=print):
         x, y = [f["amaluza_m3s"] for f in v], [f["faltante"] for f in v]; mx, my = statistics.mean(x), statistics.mean(y)
         sx = sum((i - mx) ** 2 for i in x); sy = sum((j - my) ** 2 for j in y)
         dos = [f["faltante_2d"] for f in v if "faltante_2d" in f]
-        return {"dias": len(v), "faltante_medio": round(my, 1), "faltante_abs_medio": round(statistics.mean(abs(j) for j in y), 1),
+        am0 = sorted(f["am_00h"] for f in v); corte = am0[len(am0) // 2]   # cerebro 24 dic: ¿crece el faltante con Amaluza alta?
+        alta, baja = [f["faltante"] for f in v if f["am_00h"] >= corte], [f["faltante"] for f in v if f["am_00h"] < corte]
+        return {"amaluza_00h_corte_m": corte, "faltante_medio_amaluza_alta": round(statistics.mean(alta), 1) if alta else None,
+                "faltante_medio_amaluza_baja": round(statistics.mean(baja), 1) if baja else None, "dias": len(v), "faltante_medio": round(my, 1), "faltante_abs_medio": round(statistics.mean(abs(j) for j in y), 1),
                 "faltante_2d_abs_medio": round(statistics.mean(abs(j) for j in dos), 1) if dos else None,
                 "sin_amaluza_abs_medio": round(statistics.mean(abs(j - i) for i, j in zip(x, y)), 1),
                 "correlacion_con_amaluza": round(sum((i - mx) * (j - my) for i, j in zip(x, y)) / math.sqrt(sx * sy), 2) if sx > 0 and sy > 0 else None}
     out = {"actualizado": ts, "que_es": "Salida de Mazar por balance menos la del modelo con complejo y entrada reales (m³/s), junto al cambio "
            "de Amaluza. Solo registro (líder de Mazar 17 dic). Es balance de masa, no causa: ruido casi independiente de un día a otro. "
-           "faltante_2d = media de 2 días.", "resumen_30d": _res(filas[-30:]), "resumen_120d": _res(filas), "dias": filas}
+           "faltante_2d = media de 2 días. am_00h = cota de Amaluza al empezar el día (parte Celec del día anterior); mazar_00a06_mw = "
+           "MW medio de Mazar de 00 h a la última hora medida ≤ 6 h, normalmente 4,5–5,5 h (Cenace; cerebro 24 dic). El corte alta/baja de "
+           "Amaluza es descriptivo (en parte identidad con amaluza_m3s), no una prueba.", "resumen_30d": _res(filas[-30:]), "resumen_120d": _res(filas), "dias": filas}
     _escribir(F_REPARTO_DIA, out, compacto=True)
     log(f"Laboratorio: reparto_amaluza_dia (30 días): {out['resumen_30d']}")
 

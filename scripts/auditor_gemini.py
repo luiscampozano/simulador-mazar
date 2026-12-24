@@ -276,11 +276,13 @@ def recoger():
             mot = c0.get("finishReason") or (resp_obj.get("promptFeedback") or {}).get("blockReason") or "no lo dice"
             extra["estado_extra"] = f"el lote terminó sin texto (motivo: {mot})"
         os.remove(F_LOTE); _procesar_seguro(p, texto or None, extra)
-        if not texto and c0.get("finishReason") == "MAX_TOKENS":   # auditor 23 dic: ver nota junto a _config
+        # Auditor 24 dic: el lote del 23 dic SÍ trajo texto (2.524 tokens tras 29.476 de razonamiento) pero el JSON quedó cortado por
+        # MAX_TOKENS → "respuesta sin JSON" y no se hizo la llamada directa. Ahora el respaldo corre también si el texto no trae JSON válido.
+        if c0.get("finishReason") == "MAX_TOKENS" and not _json_ok(texto):   # auditor 23 dic: ver nota junto a _config
             try:
-                print("lote vacío por MAX_TOKENS: se hace una llamada directa")
+                print("lote vacío o cortado por MAX_TOKENS: se hace una llamada directa")
                 modelo, resp = gemini(armar_texto(), directo=True)
-                procesar(datetime.now(EC).date().isoformat(), modelo, resp, {"via": "llamada directa tras lote vacío (MAX_TOKENS)"})
+                procesar(datetime.now(EC).date().isoformat(), modelo, resp, {"via": "llamada directa tras lote vacío o cortado (MAX_TOKENS)"})
             except Exception as e:
                 print("llamada directa tras lote vacío falló:", e, file=sys.stderr)
         return None
@@ -291,6 +293,14 @@ def recoger():
             except Exception: pass
         _procesar_seguro(p, None, extra | {"estado_extra": f"lote {est or 'sin estado'} ({edad_h:.0f} h)"}); return None
     print(f"lote {p['nombre']}: {est or 'sin estado'} ({edad_h:.1f} h); se recoge en la próxima corrida"); return p
+
+
+def _json_ok(texto):
+    """True si el texto trae un objeto JSON que se puede leer (lo mismo que exige procesar())."""
+    try:
+        return isinstance(json.loads(re.search(r"\{.*\}", texto or "", re.S).group(0)), dict)
+    except Exception:
+        return False
 
 
 def _procesar_seguro(p, texto, extra):
