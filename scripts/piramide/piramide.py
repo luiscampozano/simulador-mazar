@@ -47,11 +47,12 @@ def pronosticos(puntos, dias):
     """Total 00–24 h (hora de Ecuador) que cada modelo daba el día anterior. {ciudad: {día: [mm de cada modelo]}}"""
     out, nom = {}, list(puntos)
     d0, d1 = min(dias), max(dias)
+    fin = (D.date.fromisoformat(d1) + D.timedelta(days=1)).isoformat()   # la lluvia de 23 a 24 h viene en la hora 00:00 del día siguiente
     for i in range(0, len(nom), 10):
         g = nom[i:i + 10]
         q = {"latitude": ",".join(str(puntos[c][0]) for c in g), "longitude": ",".join(str(puntos[c][1]) for c in g),
              "hourly": "precipitation_previous_day1", "models": ",".join(MODELOS), "timezone": "America/Guayaquil",
-             "start_date": d0, "end_date": d1}
+             "start_date": d0, "end_date": fin}
         url = "https://previous-runs-api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode(q)
         for intento in range(4):
             try:
@@ -183,7 +184,9 @@ def main():
                 if S.get(c) and len(v) >= 2 and S[c]["mm"] >= SOLO_MM and np.median(v) < SOLO_VEC: S[c]["raro"].append("solo allí")
         R["dias"][d] = {"ciudades": S, "cuencas": {n: grupo(S, g) for n, g in CUENCAS.items()}, "regiones": {n: grupo(S, g) for n, g in REGIONES.items()}}
     R["dias"] = dict(sorted(R["dias"].items()))
-    R["cruce"] = juez(R["dias"], R["pistas"], max(R["dias"])); u = max(R["dias"])
+    # el juez solo ve días cerrados: los 3 últimos aún se rehacen y su veredicto es definitivo
+    u = max(R["dias"]); R["cruce"] = juez({d: x for d, x in R["dias"].items() if d not in ult}, R["pistas"], u)
+    for d in list(R["dias"])[:-60]: R["dias"][d]["ciudades"] = {c: x for c, x in R["dias"][d]["ciudades"].items() if x["raro"]}   # lo viejo, compacto
     R["resumen"] = resumen(u, R["dias"][u], R["pistas"], R["cruce"]); R["actualizado"] = D.datetime.now(D.timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
     R["nota"] = "Registro en sombra. Lluvia: Inamhi y PARDIG-NRT © Google (CC BY 4.0); modelos: Open-Meteo (CC BY 4.0); historia: CHIRPS v3."
     with open(SAL + ".tmp", "w", encoding="utf-8") as f: json.dump(R, f, ensure_ascii=False, separators=(",", ":"))
