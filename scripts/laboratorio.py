@@ -873,12 +873,18 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     except Exception as e: log(f"Laboratorio: feriado_mazar no se guardó: {e}")
     try: _registrar_paro_ccs_paute(ts, mod, log)   # cerebro 23 dic: días con paro de Coca Codo, cuánto cubrió el Paute y Mazar Celec (solo registro)
     except Exception as e: log(f"Laboratorio: paro_ccs_paute no se guardó: {e}")
+    try: _registrar_promesa_lluvia_fuerte(ts, log)   # cerebro 25 dic: lluvia fuerte prometida en los días 3–5 (solo registro)
+    except Exception as e: log(f"Laboratorio: promesa_lluvia_fuerte_d3a5 no se guardó: {e}")
+    try: _registrar_sin_lluvia_salida_24h(ts, ctx, par, mod, log, d_tit)   # cerebro 25 dic: días a 2.116 sin lluvia con la salida de 24 h (solo registro)
+    except Exception as e: log(f"Laboratorio: sin_lluvia_salida_24h no se guardó: {e}")
     reg = _leer(F_PRED, {"corridas": []})
     reg["corridas"] = [x for x in reg["corridas"] if x["ts"] != ts] + [
         {"ts": ts, "cota": datos["cota"], "tray": tray, "rasgos": _rasgos(P, ctx, mod, datos)}]
     lim = (datetime.fromisoformat(ts) - timedelta(days=40)).isoformat()
     reg["corridas"] = sorted([x for x in reg["corridas"] if x["ts"] >= lim], key=lambda x: x["ts"])
     _escribir(F_PRED, reg, compacto=True)
+    try: _registrar_bloque_fijo_lectura(ts, reg, log)   # cerebro 25 dic: lectura condicionada de mazar_bloque_fijo (solo registro)
+    except Exception as e: log(f"Laboratorio: bloque_fijo_lectura no se guardó: {e}")
     marc = marcador(reg, conf, ts)
     _retirar(marc, ts, log)
     try: _registrar_por_regimen(reg, conf, ts, log)   # cerebro 7 dic: mejora de cada candidato en días con y sin cambio de caudal (solo registro)
@@ -8578,3 +8584,272 @@ def _registrar_paro_ccs_paute(ts, mod, log=print):
                                  "filas": L}, compacto=True)
     log(f"Laboratorio: paro_ccs_paute: {len(L)} días")
 
+
+
+# ───────────── Auditor 25 dic: Gemini 24 dic (revisor Claude independiente: aprobados con cambios) y cerebros 25 dic ─────────────
+_OR_G24D = "Gemini 2026-12-24"
+
+
+def c_memoria_shock_reciente(P, ctx, mod):
+    """Gemini 24 dic: con el error absoluto medio de las 4 últimas verificaciones a 1 día ≥ 0,80 m (ordenadas por obj_ts; la última de
+    hace ≤ 12 h), la memoria de 48 h pasa al 20 % en los días 0–1 y al 50 % después. Ojo (revisor): la memoria que recibe el laboratorio
+    ya viene ×0,5 por demanda_real_mem (titular); el 20 % es respecto a esa. Para promoverlo habría que tocar robot.py (aplicar_titular no
+    tiene 'aciertos')."""
+    mem = ctx.get("memoria")
+    if not isinstance(mem, list) or not mem:
+        return None
+    ac = mod.get("aciertos") or {}
+    rec = [x for x in (ac.get("recientes_1d") or []) if isinstance(x, dict) and isinstance(x.get("err"), (int, float))]
+    if len(rec) < 4:
+        return None
+    rec = sorted(rec, key=lambda x: str(x.get("obj_ts") or ""))
+    try:
+        hoy = datetime.fromisoformat(str(mod.get("_ts") or rec[-1]["obj_ts"]))
+        if (hoy - datetime.fromisoformat(str(rec[-1]["obj_ts"]))).total_seconds() > 12 * 3600:
+            return None
+    except Exception:
+        pass
+    ult = rec[-4:]
+    err_medio = sum(abs(x["err"]) for x in ult) / len(ult)
+    if err_medio < 0.8:
+        return None
+    nueva = [round(float(v or 0.0) * (0.2 if d < 2 else 0.5), 2) for d, v in enumerate(mem)]
+    ctx["memoria"] = nueva
+    return P, ctx, {"memoria": nueva}
+
+
+CANDIDATOS["memoria_shock_reciente"] = {
+    "f": c_memoria_shock_reciente, "promocion": "luis", "origen": _OR_G24D,
+    "nombre": "Memoria al 20 % (días 0–1) tras un desvío reciente ≥ 0,8 m",
+    "hipotesis": "Gemini 24 dic: cuando el error absoluto medio de las 4 últimas verificaciones a 1 día supera 0,80 m, reducir la memoria "
+                 "de 48 h al 20 % en los días 0–1 y al 50 % después baja el error por inercia de régimen. Es memoria_mitad condicionada; "
+                 "hoy actúa (error a 1 día +1,0 a +1,4 m). Cambios del revisor: ordena por obj_ts, exige 4 casos y descarta verificaciones "
+                 "de más de 12 h. CONGELADO 2026-12-25. Espera +2 % a 1 día(s)."}
+
+
+def c_autoajuste_neutro_cota_alta(P, ctx, mod):
+    """Gemini 24 dic: con la cota ≥ 2.128 m, autoajuste = 1,0 (igual que sin_autoajuste, retirado el 7 dic cuando la cota estaba bajo
+    2.122 m: aquí se mide solo en el régimen de embalse alto). Umbral elegido con la cota actual a la vista: congelado."""
+    cota = float(ctx.get("cota") or 0.0)
+    if cota < 2128.0:
+        return None
+    ctx["ajuste"] = 1.0
+    return P, ctx, {"ajuste": 1.0}
+
+
+CANDIDATOS["autoajuste_neutro_cota_alta"] = {
+    "f": c_autoajuste_neutro_cota_alta, "promocion": "auto", "origen": _OR_G24D,
+    "nombre": "Autoajuste neutro con la cota ≥ 2.128 m",
+    "hipotesis": "Con la cota de Mazar en o sobre 2.128 m s. n. m., fijar el autoajuste en 1.0 (igual que sin_autoajuste, retirado el 7 dic "
+                 "cuando la cota estaba bajo 2.122 m) mejora el error a 7–14 días; mide si el autoajuste aprendido en estiaje estorba con "
+                 "el embalse alto (hoy ajuste 1,19). Ojo (revisor): hoy el titular dice de más, y con 1,0 la bajada sería menor. CONGELADO "
+                 "2026-12-25. Espera +1 % a 7 día(s)."}
+
+
+F_PROMESA_FUERTE = os.path.join(DIR, "promesa_lluvia_fuerte_d3a5.json")
+_PLF_MIN = 50.0   # mm sumados en el Paute en los días 3–5 del pronóstico de la corrida. CONGELADO 2026-12-25 (líder de Mazar)
+
+
+def _registrar_promesa_lluvia_fuerte(ts, log=print):
+    """promesa_lluvia_fuerte_d3a5 (líder de Mazar 25 dic; solo registro): una fila por día (corrida del desglose, desde las 05 h). Señal si
+    la lluvia pronosticada para el Paute en los días 3–5 suma ≥ 50 mm. Guarda la entrada del titular de los días 3–7 (desglose_7d.json) y,
+    cuando llega, la real del Celec. La subida del titular a 7–14 días del 25 dic descansaba en 69,5 mm para el 28–30 dic."""
+    t = _ts_dt(ts); hoy = t.date()
+    R = _leer(F_PROMESA_FUERTE, {}) or {}
+    filas = {f["dia"]: f for f in (R.get("dias") or []) if isinstance(f, dict) and f.get("dia")}
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    d7 = ((_leer_json_lab(os.path.join(DIR, "desglose_7d.json")) or {}).get(hoy.isoformat())) or {}
+    if hoy.isoformat() not in filas and t.hour >= 5 and d7.get("dias") and d7.get("ts") == ts:
+        pr = _leer_json_lab(F_PAUTE_PRON) or {}
+        if str(pr.get("generado") or "")[:10] == hoy.isoformat():
+            por = dict(zip(pr.get("dias") or [], pr.get("lluvia_mm") or []))
+            ll = [por.get((hoy + timedelta(days=k)).isoformat()) for k in (3, 4, 5)]
+            if all(isinstance(x, (int, float)) for x in ll):
+                tot = float(sum(ll))
+                tit = {x.get("fecha"): x.get("q_entrada_m3s") for x in d7["dias"] if x.get("dia") in (3, 4, 5, 6, 7)}
+                filas[hoy.isoformat()] = {"dia": hoy.isoformat(), "ts": ts, "lluvia_3_5_mm": round(tot, 1),
+                                          "senal": bool(tot >= _PLF_MIN), "q_titular": tit}
+    for f in filas.values():
+        real = {d: round(float(cel[d]["q"]), 1) for d in (f.get("q_titular") or {})
+                if isinstance((cel.get(d) or {}).get("q"), (int, float))}
+        f["q_real"] = real
+        dif = [real[d] - float(v) for d, v in (f.get("q_titular") or {}).items() if d in real and isinstance(v, (int, float))]
+        if dif:
+            f["dias_reales"] = len(dif)
+            f["faltante_medio_m3s"] = round(sum(dif) / len(dif), 1)   # real − titular (negativo = el titular prometió de más)
+    L = sorted(filas.values(), key=lambda f: f["dia"])[-120:]
+    res = {}
+    for nom, sel in (("con_senal", True), ("sin_senal", False)):
+        z = [f["faltante_medio_m3s"] for f in L if f.get("senal") is sel and f.get("dias_reales") == 5]
+        if z: res[nom] = {"dias": len(z), "faltante_medio_m3s": round(statistics.mean(z), 1), "faltante_mediano_m3s": round(statistics.median(z), 1)}
+    _escribir(F_PROMESA_FUERTE, {"actualizado": ts, "congelado": "2026-12-25", "lluvia_min_mm": _PLF_MIN,
+                                 "que_es": "Lluvia fuerte prometida para el Paute en los días 3–5 (≥ 50 mm sumados): entrada del titular de los "
+                                 "días 3–7 (corrida del desglose) contra la real del Celec. Solo registro (líder de Mazar 25 dic; "
+                                 "promesa_lluvia_moderada mira los días 1–3). Leer con ≥ 5 días con señal y los 5 días reales.",
+                                 "resumen": res, "dias": L}, compacto=True)
+    log(f"Laboratorio: promesa_lluvia_fuerte_d3a5: {len(L)} días; {res}")
+
+
+def _segmentos_mw(pl, planta, t, horas=24.0):
+    """[(MW, duración h)] de una central en las `horas` anteriores a la corrida `t`, con la energía acumulada por día del Cenace
+    (registro/generacion.json: [hora, {central: MWh desde las 00 h}]). Solo horas ≤ la de la corrida. Devuelve (segmentos, horas cubiertas)."""
+    hoy, ayer = t.date().isoformat(), (t.date() - timedelta(days=1)).isoformat()
+    hc = t.hour + t.minute / 60.0
+    seg = []
+    for dia, tope, desp in ((ayer, 24.0, -24.0), (hoy, hc, 0.0)):
+        prev_h, prev_e = 0.0, 0.0
+        for x in pl.get(dia) or []:
+            try:
+                h, e = float(x[0]), float((x[1] or {}).get(planta))
+            except (TypeError, ValueError):
+                continue
+            if h > tope or h <= prev_h:
+                continue
+            if h + desp > hc - horas - 1e-9 or prev_h + desp >= hc - horas:
+                ini = max(prev_h + desp, hc - horas)
+                dur = (h + desp) - ini
+                if dur > 0:
+                    seg.append(((e - prev_e) / (h - prev_h), dur))
+            prev_h, prev_e = h, e
+    return seg, round(sum(d for _, d in seg), 2)
+
+
+F_SIN_LLUVIA_24H = os.path.join(DIR, "sin_lluvia_salida_24h.json")
+
+
+def _dias_sin_lluvia(qin, qout, cota, curva, horizonte=60.0, dt=0.05):
+    """Igual que robot.sin_lluvia_py (sin importarlo): días hasta 2.116 y 2.115 m con entrada y salida fijas. None = no llega."""
+    if qin is None or qout is None or qout <= qin:
+        return None, None
+    h, tt, out = float(cota), 0.0, {}
+    for u in (2116, 2115):
+        while h > u and tt < horizonte:
+            area = curva["a"] + curva["b"] * (h - 2115)
+            h -= (qout - qin) * 0.0864 * dt / max(0.5, area); tt += dt
+        out[u] = round(tt, 1) if h <= u else None
+    return out[2116], out[2115]
+
+
+def _registrar_sin_lluvia_salida_24h(ts, ctx, par, mod, log=print, d_tit=None):
+    """sin_lluvia_salida_24h (líder de Mazar 25 dic + Gemini Neon: kmz de la cota real; solo registro, no se publica): días a 2.116 y
+    2.115 m sin lluvia con entrada = último día cerrado del Celec y salida de Mazar = MW medio de las últimas 24 h (Cenace por central)
+    convertido con kmz = 0,00981 × η × (cota − Amaluza) de esta corrida; al lado, la versión con la media de 7 días del Celec (MWh de
+    Mazar) y el escenario sin lluvia del titular (día 0 de su simulación, el mismo que el robot publica después). Una fila por corrida (las 40 últimas por día no se guardan: 1 por hora)."""
+    t = _ts_dt(ts)
+    pl = (_leer_json_lab(os.path.join("registro", "generacion.json")) or {}).get("plantas") or {}
+    seg, cub = _segmentos_mw(pl, "Mazar", t, 24.0)
+    if cub < 20.0:
+        log(f"Laboratorio: sin_lluvia_salida_24h: solo {cub} h de Cenace"); return
+    mw24 = sum(m * d for m, d in seg) / cub
+    cota = float(ctx["cota"]); am = float(ctx.get("amaluzaCota") or 1975.0)
+    kmz = 0.00981 * float(par["eficiencia_mazar"]) * max(20.0, cota - am)
+    qs = _q_celec_hasta(t.date().isoformat())
+    if not qs:
+        return
+    qin = float(qs[-1][1])
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    m7 = [float(cel[d]["maz"]) for d in sorted(cel) if d < t.date().isoformat() and isinstance((cel.get(d) or {}).get("maz"), (int, float))][-7:]
+    q24 = mw24 / kmz
+    q7 = (statistics.mean(m7) / 24.0 / kmz) if len(m7) == 7 else None
+    c24 = _dias_sin_lluvia(qin, q24, cota, par["curva_mazar"])
+    c7 = _dias_sin_lluvia(qin, q7, cota, par["curva_mazar"]) if q7 is not None else (None, None)
+    try:   # revisor 25 dic: mod['prediccion'] se arma DESPUÉS del laboratorio; se usa el día 0 de la simulación del titular
+        q0, s0 = float(d_tit[0]["qin"]), float(d_tit[0]["qturb"])
+        ct = _dias_sin_lluvia(q0, s0, cota, par["curva_mazar"])
+        sl = {"qin": round(q0, 1), "qout": round(s0, 1), "dias_critica": ct[0], "dias_parada": ct[1]}
+    except Exception:
+        sl = {}
+    R = _leer(F_SIN_LLUVIA_24H, {}) or {}
+    filas = [f for f in (R.get("filas") or []) if isinstance(f, dict) and f.get("ts") != ts]
+    filas.append({"ts": ts, "cota": round(cota, 2), "amaluza": round(am, 2), "kmz": round(kmz, 2), "q_entrada": round(qin, 1), "dia_q": qs[-1][0],
+                  "mazar_mw_24h": round(mw24, 1), "horas_cenace": cub, "q_salida_24h": round(q24, 1), "dias_2116_24h": c24[0], "dias_2115_24h": c24[1],
+                  "q_salida_7d": None if q7 is None else round(q7, 1), "dias_2116_7d": c7[0], "dias_2115_7d": c7[1],
+                  "titular": {"qin": sl.get("qin"), "qout": sl.get("qout"), "dias_critica": sl.get("dias_critica"), "dias_parada": sl.get("dias_parada")}})
+    lim = (t - timedelta(days=60)).isoformat()
+    filas = sorted([f for f in filas if f["ts"] >= lim], key=lambda f: f["ts"])
+    _escribir(F_SIN_LLUVIA_24H, {"actualizado": ts, "congelado": "2026-12-25",
+                                 "que_es": "Días a 2.116/2.115 m sin lluvia: entrada = último Celec cerrado; salida de Mazar = MW medio de las "
+                                 "últimas 24 h (Cenace) o MWh medio de 7 días (Celec), con kmz de la cota de la corrida; al lado, el escenario "
+                                 "del titular. Solo registro, no se publica (líder de Mazar 25 dic; reparo del retador: la ventana manda y un "
+                                 "bloque de 24 h no puede durar semanas con Amaluza llena; no citar '2 semanas' sin Luis).",
+                                 "filas": filas}, compacto=True)
+    log(f"Laboratorio: sin_lluvia_salida_24h: Mazar {mw24:.0f} MW → {q24:.0f} m³/s, entra {qin:.0f}; 2.116 en {c24[0]} d (24 h), {c7[0]} d (7 d)")
+
+
+F_BLOQUE_LECTURA = os.path.join(DIR, "bloque_fijo_lectura.json")
+_BFL_MW, _BFL_H = 130.0, 20.0   # Mazar ≥ 130 MW en ≥ 20 de las últimas 24 h (Cenace). CONGELADO 2026-12-25 (líder de Mazar)
+
+
+def _registrar_bloque_fijo_lectura(ts, reg, log=print):
+    """Lectura condicionada de mazar_bloque_fijo (líder de Mazar 25 dic; solo registro, no es un candidato): en cada corrida guarda cuántas
+    de las últimas 24 h tuvo Mazar ≥ 130 MW y ≥ 120 MW (reparo del retador: la media del 24 dic fue 129,9 MW, el umbral queda al filo), y
+    separa el error a 1 y 3 días de mazar_bloque_fijo y del titular (mismas corridas, laboratorio/predicciones.json) en las corridas donde
+    actúa (≥ 20 h) y en las demás."""
+    t = _ts_dt(ts)
+    pl = (_leer_json_lab(os.path.join("registro", "generacion.json")) or {}).get("plantas") or {}
+    seg, cub = _segmentos_mw(pl, "Mazar", t, 24.0)
+    R = _leer(F_BLOQUE_LECTURA, {}) or {}
+    marcas = R.get("corridas") or {}
+    if cub >= 20.0:
+        marcas[ts] = {"h130": round(sum(d for m, d in seg if m >= _BFL_MW - 1e-6), 1), "h120": round(sum(d for m, d in seg if m >= 120.0), 1),
+                      "h128": round(sum(d for m, d in seg if m >= _BFL_MW - 2.0), 1),   # tolerancia de redondeo (Cenace en MWh enteros: 128–130)
+                      "cubiertas": cub}
+    for x in reg.get("corridas") or []:   # revisor 25 dic: agrupar por si el candidato de verdad actuó (trayectoria distinta del titular)
+        tr = x.get("tray") or {}
+        if x["ts"] in marcas and "mazar_bloque_fijo" in tr and "titular" in tr:
+            marcas[x["ts"]]["actuo"] = bool(abs(tr["mazar_bloque_fijo"][0] - tr["titular"][0]) > 1e-3)
+    lim = (t - timedelta(days=40)).isoformat()
+    marcas = {k: v for k, v in sorted(marcas.items()) if k >= lim}
+    real = _reales(reg)
+    res = {}
+    for umbral, clave in (("actuo", "actuo"), (_BFL_MW, "h130"), (128.0, "h128"), (120.0, "h120")):
+        for i, h in enumerate(HORIZ):
+            if h not in (1, 3):
+                continue
+            for grupo in ("actua", "no_actua"):
+                eb, et = [], []
+                for x in reg.get("corridas") or []:
+                    m = marcas.get(x["ts"])
+                    tr = x.get("tray") or {}
+                    if not m or "mazar_bloque_fijo" not in tr or "titular" not in tr:
+                        continue
+                    if clave not in m:
+                        continue
+                    act = bool(m[clave]) if clave == "actuo" else m[clave] >= _BFL_H
+                    if act != (grupo == "actua"):
+                        continue
+                    obj = (datetime.fromisoformat(x["ts"]) + timedelta(days=h)).isoformat(timespec="minutes")
+                    if obj not in real:
+                        continue
+                    eb.append(abs(tr["mazar_bloque_fijo"][i] - real[obj])); et.append(abs(tr["titular"][i] - real[obj]))
+                if eb:
+                    res.setdefault("candidato_actuo" if umbral == "actuo" else f"umbral_{int(umbral)}", {}).setdefault(f"{h}d", {})[grupo] = {
+                        "casos": len(eb), "bloque_mediana_m": round(statistics.median(eb), 3), "titular_mediana_m": round(statistics.median(et), 3),
+                        "mejora": round(1 - statistics.mean(eb) / statistics.mean(et), 3) if statistics.mean(et) > 0 else None}
+    _escribir(F_BLOQUE_LECTURA, {"actualizado": ts, "congelado": "2026-12-25", "umbral_mw": _BFL_MW, "horas_min": _BFL_H,
+                                 "que_es": "Error a 1 y 3 días de mazar_bloque_fijo frente al titular, separado en corridas donde el candidato "
+                                 "de verdad actuó (candidato_actuo, la lectura principal) y, como descripción, donde Mazar llevaba ≥ 20 de las "
+                                 "últimas 24 h a ≥ 130 MW (≥ 128 por el redondeo del Cenace; ≥ 120) y las demás. Las marcas empiezan el 25 dic (no se "
+                                 "reconstruyen hacia atrás). Solo registro (líder de Mazar 25 dic).",
+                                 "resumen": res, "corridas": marcas}, compacto=True)
+    ult = marcas.get(ts) or {}
+    log(f"Laboratorio: bloque_fijo_lectura: {len(marcas)} corridas marcadas; ahora {ult.get('h130')} h ≥ 130 MW")
+
+
+def c_feriado_sin_apagado(P, ctx, mod):
+    """Líder de Mazar 25 dic (noticias: 'no asumir feriado 0 para el 1 ene'): el titular trata cada feriado como un domingo;
+    el titular suponía ~660–870 MWh en Navidad y Mazar siguió a 130 MW (~3.100 MWh). Aquí los feriados se simulan como el día de semana que les toca (ctx['feriados']
+    en False). Solo cambia algo en corridas cuya ventana incluye un feriado; fuera de eso, 'sin cambio'."""
+    fer = ctx.get("feriados") or []
+    if not any(bool(x) for x in fer[:2]):   # revisor 25 dic: solo con feriado hoy o mañana (si no, a 1 día = titular y diluye la medida)
+        return None
+    ctx["feriados"] = [False] * len(fer)
+    return P, ctx, {"feriados": ctx["feriados"]}
+
+
+_cand_3nov("feriado_sin_apagado", c_feriado_sin_apagado, "Feriados como día normal (sin apagar Mazar)",
+           "Líder de Mazar 25 dic: el 24–25 dic Mazar turbinó ~3.100 MWh/día cuando el titular suponía ~660–870 (feriado como domingo); "
+           "las 16 corridas a 1 día del 24 fallaron +1,46 a +1,62 m y desglose_7d repite 'Mazar = 0' para el 1 ene. Hipótesis: con el "
+           "embalse alto, el feriado no apaga Mazar. Actúa solo con feriado hoy o mañana (31 dic–1 ene: pocos casos); feriado_como_domingo "
+           "(lo contrario, más fuerte) ya se retiró. CONGELADO 2026-12-25. Espera +2 % a 1 día(s) en las corridas donde actúa.",
+           origen="cerebro 2026-12-25")
