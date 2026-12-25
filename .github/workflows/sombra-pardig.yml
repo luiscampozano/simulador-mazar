@@ -17,21 +17,26 @@ concurrency:
 jobs:
   sombra:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
         with: { ref: main }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q "numpy<3" "zarr>=3,<4" fsspec aiohttp
+      - run: pip install -q "numpy<3" "zarr>=3,<4" fsspec aiohttp requests
       - name: Comparar
         env: { DIAS: "${{ github.event.inputs.dias }}" }
         run: python3 scripts/sombra_pardig.py $DIAS
+      - name: Pirámide (Luis 24 dic; soldados por ciudad, cuenca y región, solo registro)
+        continue-on-error: true
+        timeout-minutes: 8
+        run: python3 scripts/piramide/piramide.py
       - name: Guardar
         run: |
           git config user.name "datalab-robot"
           git config user.email "datalab-robot@users.noreply.github.com"
           git add registro/sombra_pardig.json registro/pardig
+          [ -f registro/piramide.json ] && git add registro/piramide.json || true
           git diff --cached --quiet && { echo "Sin cambios"; exit 0; }
           git commit -m "Sombra PARDIG [skip ci]"
           for i in 1 2 3; do git pull --rebase -q origin main && git push -q && exit 0; sleep 10; done
