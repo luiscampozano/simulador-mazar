@@ -184,7 +184,7 @@ def mjo():
     Australia dejó de actualizarse en feb 2024). La fase 1–8 se saca como en el RMM usando (PC2, −PC1); comparada con
     el RMM de la BoM en dic 2023–feb 2024 coincide con ±1 fase en 41 de 52 días activos: es una fase APROXIMADA."""
     t = bajar("https://psl.noaa.gov/mjo/mjoindex/romi.cpcolr.1x.txt")
-    out = []
+    out, rmm1 = [], {}
     for l in t.splitlines():
         p = l.split()
         if len(p) >= 7 and p[0].isdigit() and len(p[0]) == 4:
@@ -194,11 +194,12 @@ def mjo():
                 continue
             fase = int((math.atan2(-pc1, pc2) + math.pi) // (math.pi / 4)) + 1
             out.append([f"{p[0]}-{int(p[1]):02d}-{int(p[2]):02d}", min(fase, 8), round(amp, 3)])
+            rmm1[out[-1][0]] = round(pc2, 3)   # RMM1 ≈ PC2 del ROMI (r = 0,63 con el RMM1 de BoM)
     if not out:
         raise RuntimeError("ROMI sin datos")
     return {"fuente": "NOAA PSL · índice ROMI de la MJO (fase aproximada, ±1)",
             "explica": "Fases 8, 1 y 2 suelen favorecer la lluvia sobre el Pacífico oriental y el norte de Sudamérica; 4 a 6, menos. Amplitud mayor que 1: la MJO está activa.",
-            "serie": out[-60:]}
+            "rmm1_aprox": dict(list(rmm1.items())[-60:]), "serie": out[-60:]}
 
 
 def main():
