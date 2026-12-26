@@ -2704,6 +2704,32 @@
    "error_entrada_m": -1.172,
    "error_mazar_m": -0.464
   },
+  "2026-12-18+7": {
+   "corrida": "2026-12-18T05:00-05:00",
+   "plazo": 7,
+   "objetivo": "2026-12-25",
+   "modelo": {
+    "cota": 2125.06,
+    "paute_mw": 621.7,
+    "mazar_mwh": 1119,
+    "q_entrada": 47.8,
+    "coca_mw": 907.1,
+    "otras_mw": 1668.5,
+    "demanda_mw": 4560
+   },
+   "real": {
+    "cota_00h": 2129.78,
+    "cota_cierre": 2129.32,
+    "paute_mw": 151.2,
+    "mazar_mwh": 2226.4,
+    "q_entrada": 50.27,
+    "coca_mw": 1127.0,
+    "otras_hidro_mw_aprox": null,
+    "generacion_total_mw": null
+   },
+   "error_entrada_m": -0.04,
+   "error_mazar_m": 0.639
+  },
   "2026-12-19+1": {
    "corrida": "2026-12-19T05:00-05:00",
    "plazo": 1,
@@ -2886,6 +2912,32 @@
    "error_entrada_m": 0.445,
    "error_mazar_m": 0.907
   },
+  "2026-12-22+3": {
+   "corrida": "2026-12-22T05:00-05:00",
+   "plazo": 3,
+   "objetivo": "2026-12-25",
+   "modelo": {
+    "cota": 2133.03,
+    "paute_mw": 564.1,
+    "mazar_mwh": 693,
+    "q_entrada": 72.2,
+    "coca_mw": 1153.5,
+    "otras_mw": 1556.4,
+    "demanda_mw": 4665.0
+   },
+   "real": {
+    "cota_00h": 2129.78,
+    "cota_cierre": 2129.32,
+    "paute_mw": 151.2,
+    "mazar_mwh": 2226.4,
+    "q_entrada": 50.27,
+    "coca_mw": 1127.0,
+    "otras_hidro_mw_aprox": null,
+    "generacion_total_mw": null
+   },
+   "error_entrada_m": 0.36,
+   "error_mazar_m": 0.885
+  },
   "2026-12-23+1": {
    "corrida": "2026-12-23T05:00-05:00",
    "plazo": 1,
@@ -2911,6 +2963,32 @@
    },
    "error_entrada_m": 0.421,
    "error_mazar_m": 1.458
+  },
+  "2026-12-24+1": {
+   "corrida": "2026-12-24T05:00-05:00",
+   "plazo": 1,
+   "objetivo": "2026-12-25",
+   "modelo": {
+    "cota": 2131.07,
+    "paute_mw": 639.5,
+    "mazar_mwh": 973,
+    "q_entrada": 64.0,
+    "coca_mw": 1067.7,
+    "otras_mw": 1660.8,
+    "demanda_mw": 4765.0
+   },
+   "real": {
+    "cota_00h": 2129.78,
+    "cota_cierre": 2129.32,
+    "paute_mw": 151.2,
+    "mazar_mwh": 2226.4,
+    "q_entrada": 50.27,
+    "coca_mw": 1127.0,
+    "otras_hidro_mw_aprox": null,
+    "generacion_total_mw": null
+   },
+   "error_entrada_m": 0.225,
+   "error_mazar_m": 0.724
   }
  },
  "nota": "Líder de Mazar 2 dic (registro desglose_vs_real): por cada corrida de 05–07 h (desglose_7d.json) y plazo 1, 3 y 7 días, lo supuesto por el titular (modelo) y lo medido (real) del día objetivo ya cerrado. La cota del modelo es la del inicio del día objetivo (~05 h): compárese con cota_00h (cierre de Celec del día anterior, ~00 h); cota_cierre = ~24 h. Paute = (Mazar+Molino+Sopladora)/24 y MWh de Mazar (Celec diario), caudal de entrada (Celec), Coca Codo (ccs_rendimiento), otras hidro ≈ hidro del balance − Paute − Coca Codo (aprox.: el 'otras' del modelo incluye más) y generación total del balance. El modelo es el valor al inicio del día (paso de 6 h). Solo registro.",
