@@ -8909,3 +8909,77 @@ _cand_3nov("feriado_sin_apagado", c_feriado_sin_apagado, "Feriados como día nor
            "embalse alto, el feriado no apaga Mazar. Actúa solo con feriado hoy o mañana (31 dic–1 ene: pocos casos); feriado_como_domingo "
            "(lo contrario, más fuerte) ya se retiró. CONGELADO 2026-12-25. Espera +2 % a 1 día(s) en las corridas donde actúa.",
            origen="cerebro 2026-12-25")
+
+
+# ───────────── Luis 26 dic: lluvia de varios modelos para el caudal del Paute (solo sombra) ─────────────
+F_LLUVIA_MM = os.path.join(DIR, "lluvia_multimodelo.json")
+# Lluvia de referencia ÷ lluvia pronosticada en los 2 puntos del Paute, por modelo (scripts/sesgo_multimodelo.py). El de ECMWF es el
+# calibrado del robot. None = falta calibrar: el candidato no corre.
+_MM_SESGO = {"ecmwf_ifs025": None, "gfs_seamless": None, "gem_seamless": None, "icon_seamless": None}
+_MM_HORAS = 5.5   # se vuelve a bajar cada ~6 h (los modelos salen cada 6–12 h)
+
+
+def _lluvia_multimodelo(ts):
+    """Lluvia diaria (media de 2 puntos del Paute) de cada modelo: 31 días pasados + 16 por delante. Una consulta cada ~6 h."""
+    t = _ts_dt(ts); R = _leer(F_LLUVIA_MM, {}) or {}
+    if R.get("ts") and 0 <= (t - _ts_dt(R["ts"])).total_seconds() / 3600 < _MM_HORAS and str(R["ts"])[:10] == t.date().isoformat():
+        return R["modelos"]
+    j = _om("https://api.open-meteo.com/v1/forecast?latitude=-2.75,-2.55&longitude=-78.85,-78.60&daily=precipitation_sum&past_days=31"
+            "&forecast_days=16&models=" + ",".join(_MM_SESGO) + "&timezone=America%2FGuayaquil")
+    if not isinstance(j, list) or len(j) != 2:
+        return None
+    out = {}
+    for m in _MM_SESGO:
+        pt = [dict(zip(l["daily"]["time"], l["daily"].get("precipitation_sum_" + m) or [])) for l in j]
+        out[m] = {d: round((pt[0][d] + pt[1][d]) / 2, 2) for d in pt[0] if pt[0][d] is not None and pt[1].get(d) is not None}
+    _escribir(F_LLUVIA_MM, {"ts": ts, "que_es": "Lluvia prevista en el Paute por modelo, sin corregir (Open-Meteo). Solo sombra.", "modelos": out}, compacto=True)
+    return out
+
+
+def _serie_paute_lluvia(par, q0, hoy, lluvia, dias=61):
+    """Misma cuenta que robot.serie_caudal_paute, con la lluvia (ya corregida) que se le pase."""
+    clim = _leer_json_lab(os.path.join("historial", "clima_lluvia_paute.json")); H = _leer_json_lab(F_CELEC_DIA) or {}
+    def p(d):
+        normal = clim[d.timetuple().tm_yday - 1]; k = d.isoformat()
+        if k not in lluvia:
+            return normal
+        j = (d - hoy).days; w = 1.0 if j <= 5 else max(0.0, 1 - (j - 5) / 10)
+        return w * lluvia[k] + (1 - w) * normal
+    co = par["caudal_coef"]; hq = [H[k]["q"] for k in sorted(H) if k < hoy.isoformat()][-29:] + [q0]
+    q, serie = q0, [1.0]
+    for j in range(1, dias):
+        d = hoy + timedelta(days=j)
+        p36 = sum(p(d - timedelta(days=k)) for k in range(3, 7)) / 4
+        p730 = sum(p(d - timedelta(days=k)) for k in range(7, 31)) / 24
+        q = math.exp(co[0] + co[1] * math.log(max(q, 1.0)) + co[2] * math.log(max(sum(hq[-30:]) / len(hq[-30:]), 1.0))
+                     + co[3] * p(d) + co[4] * p(d - timedelta(days=1)) + co[5] * p(d - timedelta(days=2)) + co[6] * p36 + co[7] * p730)
+        hq.append(q); serie.append(round(q / q0, 4))
+    return serie
+
+
+def _mezcla_lluvia(modelos, sesgos, hoy):
+    """Días pasados y hoy: ECMWF (lo mismo que el titular). Desde mañana: media de los modelos con dato ese día, cada uno corregido por
+    su propio sesgo; con menos de 2 modelos no hay dato (la serie usa lo normal de la fecha)."""
+    h = hoy.isoformat(); out = {d: v * sesgos["ecmwf_ifs025"] for d, v in modelos["ecmwf_ifs025"].items() if d <= h}
+    for d in sorted({d for m in modelos.values() for d in m if d > h}):
+        v = [modelos[m][d] * sesgos[m] for m in sesgos if d in (modelos.get(m) or {})]
+        if len(v) >= 2:
+            out[d] = sum(v) / len(v)
+    return out
+
+
+def c_lluvia_multimodelo_paute(P, ctx, mod):
+    """Luis 26 dic: la entrada del Paute con la lluvia media de 4 modelos (ECMWF, GFS, GEM, ICON) en vez de solo ECMWF. Todo lo demás
+    (coeficientes, mezcla con lo normal desde el día 5, autoajuste del caudal, memoria) queda igual que en el titular."""
+    ts = mod.get("_ts"); q0 = float(P.get("qMazar") or 0); par = mod.get("_par")
+    if not ts or q0 <= 0 or not par or P.get("wPaute") != "auto" or any(v is None for v in _MM_SESGO.values()):
+        return None
+    M = _lluvia_multimodelo(ts)
+    if not M or sum(1 for m in M.values() if m) < 3 or not M.get("ecmwf_ifs025"):
+        return None
+    hoy = _ts_dt(ts).date()
+    s = _serie_paute_lluvia(par, q0, hoy, _mezcla_lluvia(M, _MM_SESGO, hoy))
+    f = float((mod.get("ajuste_paute") or {}).get("factor") or 1.0)
+    s = [round(1 + (x - 1) * f, 4) if x > 1 else x for x in s]
+    ctx["serieMazar"] = s
+    return P, ctx, {"serieMazar": s[:16], "modelos": [m for m in M if M[m]]}
