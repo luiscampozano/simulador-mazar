@@ -40,7 +40,9 @@ def h24(hl):
 
 
 def medido(dia, h0, h1):
-    """[[ciudad, mm promedio de estaciones, nº de estaciones]] de h0 a h1 (horas del día), solo estaciones con ≥ 90 % de las horas (todas, si son 6 o menos).
+    """[[ciudad, mm promedio de estaciones, nº de estaciones, ¿faltan 3 horas o más? (se dice "al menos")]] de h0 a h1 (horas del día), con la regla de la página (Luis, 26 dic: la misma cifra en
+    todo lo que mostramos): estaciones a ≤ 15 km del centro con al menos 3/4 de las horas de la más completa, que debe tener ≥ 3/4 del
+    periodo. En periodos de 6 horas o menos, solo estaciones con todas las horas.
     Los aeropuertos no entran: su lluvia es una intensidad estimada, no milímetros medidos."""
     horas = [f"{h:02d}" for h in range(h0, h1)]; out = []
 
@@ -52,9 +54,11 @@ def medido(dia, h0, h1):
         t = []
         for k, e in ((j.get("estaciones") or {}).get(dia) or {}).items():
             if "aeropuerto" in (str(k) + str(e.get("n"))).lower() or (e.get("km") is not None and e["km"] > 15): continue
-            v = [e["h"][h][0] for h in horas if h in e.get("h", {}) and isinstance(e["h"][h][0], (int, float))]
-            if len(v) >= (len(horas) if len(horas) <= 6 else 0.9 * len(horas)): t.append(sum(v))
-        return [c, round(sum(t) / len(t), 1), len(t)] if t else None
+            v = [e["h"][h][0] for h in horas if h in e.get("h", {}) and isinstance(e["h"][h][0], (int, float)) and 0 <= e["h"][h][0] < 150]
+            t.append((len(v), sum(v)))
+        mas = max([n for n, _ in t] or [0])
+        t = [x for n, x in t if (n == len(horas) if len(horas) <= 6 else mas >= 0.75 * len(horas) and n >= 0.75 * mas)]
+        return [c, round(sum(t) / len(t), 1), len(t), len(horas) - mas >= 3] if t else None
     with ThreadPoolExecutor(4) as ex:
         out = [x for x in ex.map(una, CIUDADES_OBS) if x and x[1] >= 0.5]
     return sorted(out, key=lambda x: -x[1])

@@ -111,8 +111,8 @@ const Final = () => {
     `⛈️ ${R.fuertes} llegaron a tormenta fuerte`,
     R.galapagos != null ? `🏝️ ${R.galapagos} más en la zona de Galápagos` : null,
     R.ciudades.length ? `🌧️ Pasaron sobre ${R.ciudades.slice(0, 6).join(", ")}${R.ciudades.length > 6 ? ` y ${R.ciudades.length - 6} más` : ""}` : "Ninguna pasó sobre nuestras ciudades",
-    (D.medido || []).length ? `📏 Medido (promedio de estaciones): ${D.medido.slice(0, 4).map(([c, mm]) => `${c} ${num(mm)} mm`).join(" · ")}` : null,
-    (D.medido_madrugada || []).length ? `🌙 Madrugada siguiente (00:00 a 06:00), promedio de estaciones: ${D.medido_madrugada.slice(0, 4).map(([c, mm]) => `${c} ${num(mm)} mm`).join(" · ")}` : null,
+    (D.medido || []).length ? `📏 Medido (promedio de estaciones): ${D.medido.slice(0, 4).map(([c, mm, , falta]) => `${c} ${falta ? "al menos " : ""}${num(mm)} mm`).join(" · ")}` : null,
+    (D.medido_madrugada || []).length ? `🌙 Madrugada siguiente (00:00 a 06:00), promedio de estaciones: ${D.medido_madrugada.slice(0, 4).map(([c, mm, , falta]) => `${c} ${falta ? "al menos " : ""}${num(mm)} mm`).join(" · ")}` : null,
     R.nucleos.length ? `📍 Donde más llovió${D.pardig ? " en tierra firme" : ""} (estimación): ${R.nucleos.map(([l, mm]) => `${l} ${mm} mm`).join(" · ")}` : null,
   ].filter(Boolean);
   return <AbsoluteFill style={{ background: C.noche, fontFamily: F, color: C.texto }}>
