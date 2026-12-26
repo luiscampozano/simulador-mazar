@@ -713,6 +713,67 @@ def factor_memoria_titular(aplicados):
     return f
 
 
+def c_memoria_mitad_antisesgo_1d(P, ctx, mod):
+    mem = ctx.get('memoria')
+    if not mem or not isinstance(mem, list):
+        return None
+    nueva = [round(float(x or 0.0) * 0.5, 2) for x in mem]
+    ac = mod.get('aciertos') or {}
+    rec = [x for x in (ac.get('recientes_1d') or []) if isinstance(x.get('err'), (int, float))]
+    if len(rec) >= 3:
+        ult = rec[-5:]
+        e = sum(x['err'] for x in ult) / len(ult)
+        if abs(e) >= 0.10:
+            c = mod.get('curva_mazar') or {'a': 3.6595, 'b': 0.12497}
+            cota = float(ctx.get('cota') or 2115.0)
+            dvdz = c['a'] + c['b'] * max(0.0, cota - 2115.0)
+            dq0 = max(-40.0, min(40.0, -0.5 * e * dvdz / 0.0864))
+            nueva[0] = round(nueva[0] + dq0, 2)
+    ctx['memoria'] = nueva
+    return P, ctx, {'memoria': nueva}
+
+
+CANDIDATOS["memoria_mitad_antisesgo_1d"] = {"f": c_memoria_mitad_antisesgo_1d, "promocion": "luis", "origen": "Gemini 2026-12-26", "nombre": "Media memoria con corrección de sesgo reciente a 1d", "hipotesis": "Reducir la memoria al 50 % y restar en el día 0 la mitad del sesgo medio reciente a 1 día (cuando |err| >= 0,10 m) reduce el optimismo de corto plazo hacia la meta de 5 cm sin desestabilizar el largo plazo."}
+
+
+def c_memoria_corta_fase50(P, ctx, mod):
+    mem = ctx.get('memoria')
+    if not mem or not isinstance(mem, list):
+        return None
+    factores = [0.5, 0.5, 0.25, 0.10]
+    nueva = []
+    for d, x in enumerate(mem):
+        f = factores[d] if d < len(factores) else 0.0
+        nueva.append(round(float(x or 0.0) * f, 2))
+    if all(abs(x) < 0.005 for x in nueva):
+        nueva = None
+    ctx['memoria'] = nueva
+    return P, ctx, {'memoria': nueva}
+
+
+CANDIDATOS["memoria_corta_fase50"] = {"f": c_memoria_corta_fase50, "promocion": "luis", "origen": "Gemini 2026-12-26", "nombre": "Memoria al 50 % desvanecida al día 4", "hipotesis": "Mantener la memoria de 48 h al 50 % los días 0–1 y apagarla progresivamente hacia el día 4 (25 % el día 2, 10 % el día 3, 0 % desde el día 4) preserva la estabilidad de corto plazo y elimina la inercia espuria a 7–14 días."}
+
+
+def c_memoria_mitad_autoajuste_1(P, ctx, mod):
+    mem = ctx.get('memoria')
+    aj = float(ctx.get('ajuste') or 1.0)
+    if not mem and aj <= 1.0:
+        return None
+    nueva_mem = [round(float(x or 0.0) * 0.5, 2) for x in mem] if mem else None
+    nuevo_aj = round(min(1.0, aj), 3)
+    cambios = {}
+    if nueva_mem is not None:
+        ctx['memoria'] = nueva_mem
+        cambios['memoria'] = nueva_mem
+    if nuevo_aj != aj:
+        ctx['ajuste'] = nuevo_aj
+        cambios['ajuste'] = nuevo_aj
+    return P, ctx, cambios
+
+
+CANDIDATOS["memoria_mitad_autoajuste_1"] = {"f": c_memoria_mitad_autoajuste_1, "promocion": "luis", "origen": "Gemini 2026-12-26", "nombre": "Media memoria con autoajuste acotado a 1,0", "hipotesis": "Combinar la reducción de la memoria al 50 % (que gana en todos los plazos del marcador) con el autoajuste topado en <= 1,0 evita que el factor actual (1,19) acelere artificialmente la bajada a 7–14 días."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})

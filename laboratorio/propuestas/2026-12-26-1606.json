@@ -1,0 +1,92 @@
+{
+ "fecha": "2026-12-26",
+ "modelo": "gemini-3.8-flash",
+ "gasto_mes_usd": 4.402,
+ "via": "llamada directa tras lote vacío o cortado (MAX_TOKENS)",
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "memoria_mitad_antisesgo_1d",
+    "nombre": "Media memoria con corrección de sesgo reciente a 1d",
+    "hipotesis": "Reducir la memoria al 50 % y restar en el día 0 la mitad del sesgo medio reciente a 1 día (cuando |err| >= 0,10 m) reduce el optimismo de corto plazo hacia la meta de 5 cm sin desestabilizar el largo plazo.",
+    "promocion": "luis",
+    "por_que": "En las últimas 8 verificaciones (recientes_1d) el titular sobrestima la cota sistemáticamente con errores de +0,33 a +0,42 m (media +0,38 m; semana_1d sesgo +0,294 m). memoria_mitad ya le gana al titular en todos los plazos del marcador (+1,1 % a 1 d, +3,0 % a 2 d, +3,1 % a 7 d, +1,5 % a 14 d), pero por sí sola no neutraliza este salto optimista inmediato. Aplicar la mitad del sesgo reciente como caudal correctivo exclusivamente en el día 0 corrige ~19 cm de sobreestimación en 24 h sin arrastrar colas espurias a 7–14 días.",
+    "codigo": "def c_memoria_mitad_antisesgo_1d(P, ctx, mod):\n    mem = ctx.get('memoria')\n    if not mem or not isinstance(mem, list):\n        return None\n    nueva = [round(float(x or 0.0) * 0.5, 2) for x in mem]\n    ac = mod.get('aciertos') or {}\n    rec = [x for x in (ac.get('recientes_1d') or []) if isinstance(x.get('err'), (int, float))]\n    if len(rec) >= 3:\n        ult = rec[-5:]\n        e = sum(x['err'] for x in ult) / len(ult)\n        if abs(e) >= 0.10:\n            c = mod.get('curva_mazar') or {'a': 3.6595, 'b': 0.12497}\n            cota = float(ctx.get('cota') or 2115.0)\n            dvdz = c['a'] + c['b'] * max(0.0, cota - 2115.0)\n            dq0 = max(-40.0, min(40.0, -0.5 * e * dvdz / 0.0864))\n            nueva[0] = round(nueva[0] + dq0, 2)\n    ctx['memoria'] = nueva\n    return P, ctx, {'memoria': nueva}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2130.08,
+     2139.66,
+     2149.46
+    ],
+    "candidato_1_7_14": [
+     2129.81,
+     2138.86,
+     2149.32
+    ],
+    "cambios_mod": [
+     "memoria"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "memoria_corta_fase50",
+    "nombre": "Memoria al 50 % desvanecida al día 4",
+    "hipotesis": "Mantener la memoria de 48 h al 50 % los días 0–1 y apagarla progresivamente hacia el día 4 (25 % el día 2, 10 % el día 3, 0 % desde el día 4) preserva la estabilidad de corto plazo y elimina la inercia espuria a 7–14 días.",
+    "promocion": "luis",
+    "por_que": "El marcador muestra que memoria_mitad supera al titular a 1–3 días (0,874 vs 0,884 m a 1 d; 1,662 vs 1,713 m a 2 d), mientras que sin_memoria supera al titular a 7 y 14 días (2,784 vs 2,852 m a 7 d; 5,636 vs 5,734 m a 14 d, con sesgo de -4,71 vs -5,40 m). Una corrección basada en las últimas 48 h tiene validez física de amortiguación para 24–48 h, pero mantenerla constante hasta 14 días introduce un arrastre que agrava el sesgo pesimista de mediano plazo. Desvanecer la memoria entre los días 2 y 4 une la ganancia de corto plazo de memoria_mitad con la reducción de sesgo lejano de sin_memoria.",
+    "codigo": "def c_memoria_corta_fase50(P, ctx, mod):\n    mem = ctx.get('memoria')\n    if not mem or not isinstance(mem, list):\n        return None\n    factores = [0.5, 0.5, 0.25, 0.10]\n    nueva = []\n    for d, x in enumerate(mem):\n        f = factores[d] if d < len(factores) else 0.0\n        nueva.append(round(float(x or 0.0) * f, 2))\n    if all(abs(x) < 0.005 for x in nueva):\n        nueva = None\n    ctx['memoria'] = nueva\n    return P, ctx, {'memoria': nueva}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2130.08,
+     2139.66,
+     2149.46
+    ],
+    "candidato_1_7_14": [
+     2129.99,
+     2138.66,
+     2149.69
+    ],
+    "cambios_mod": [
+     "memoria"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "memoria_mitad_autoajuste_1",
+    "nombre": "Media memoria con autoajuste acotado a 1,0",
+    "hipotesis": "Combinar la reducción de la memoria al 50 % (que gana en todos los plazos del marcador) con el autoajuste topado en <= 1,0 evita que el factor actual (1,19) acelere artificialmente la bajada a 7–14 días.",
+    "promocion": "luis",
+    "por_que": "memoria_mitad aventaja al titular en todos los horizontes (1 a 14 días en el marcador del 26 dic), pero el factor de autoajuste actual (1,19) multiplica cualquier tasa de descenso cuando dq < 0, agravando el pesimismo que hoy alcanza -0,87 m a 7 días y -5,40 m a 14 días. Acotar el autoajuste a un máximo de 1,0 preserva los frenos cuando el factor es sub-unitario y corta la sobre-aceleración de vaciado en cotas altas. Esta unión ataca simultáneamente la inercia a 1–2 días y el colapso pesimista de 7–14 días.",
+    "codigo": "def c_memoria_mitad_autoajuste_1(P, ctx, mod):\n    mem = ctx.get('memoria')\n    aj = float(ctx.get('ajuste') or 1.0)\n    if not mem and aj <= 1.0:\n        return None\n    nueva_mem = [round(float(x or 0.0) * 0.5, 2) for x in mem] if mem else None\n    nuevo_aj = round(min(1.0, aj), 3)\n    cambios = {}\n    if nueva_mem is not None:\n        ctx['memoria'] = nueva_mem\n        cambios['memoria'] = nueva_mem\n    if nuevo_aj != aj:\n        ctx['ajuste'] = nuevo_aj\n        cambios['ajuste'] = nuevo_aj\n    return P, ctx, cambios"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2130.08,
+     2139.66,
+     2149.46
+    ],
+    "candidato_1_7_14": [
+     2129.99,
+     2139.01,
+     2149.45
+    ],
+    "cambios_mod": [
+     "ajuste",
+     "memoria"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  }
+ ],
+ "estado": "3 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-26-memoria_mitad_antisesgo_1d"
+}
