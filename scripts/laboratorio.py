@@ -871,6 +871,8 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     except Exception as e: log(f"Laboratorio: lluvia_coca_pron no se guardó: {e}")
     try: _registrar_feriado_mazar(ts, log)   # cerebro 22 dic: Mazar y complejo Paute del titular en Navidad y Año Nuevo vs Celec (solo registro)
     except Exception as e: log(f"Laboratorio: feriado_mazar no se guardó: {e}")
+    try: _registrar_amaluza_llenado(ts, par, log)   # cerebro 26 dic: Amaluza que se llena con Molino parado y Mazar del titular (solo registro)
+    except Exception as e: log(f"Laboratorio: amaluza_llenado no se guardó: {e}")
     try: _registrar_paro_ccs_paute(ts, mod, log)   # cerebro 23 dic: días con paro de Coca Codo, cuánto cubrió el Paute y Mazar Celec (solo registro)
     except Exception as e: log(f"Laboratorio: paro_ccs_paute no se guardó: {e}")
     try: _registrar_promesa_lluvia_fuerte(ts, log)   # cerebro 25 dic: lluvia fuerte prometida en los días 3–5 (solo registro)
@@ -8542,6 +8544,60 @@ def _registrar_feriado_mazar(ts, log=print):
                                 "22 dic). Para convertir MWh a cota usar la kmz de la cota del día (30–33 MWh por m³/s·día), no 27,5.",
                                 "filas": L}, compacto=True)
     log(f"Laboratorio: feriado_mazar: {len(L)} filas")
+
+
+F_AMALUZA_LLENADO = os.path.join(DIR, "amaluza_llenado.json")
+
+
+def _registrar_amaluza_llenado(ts, par, log=print):
+    """amaluza_llenado (líder de Mazar 26 dic; solo registro; auditor 26 dic): por cada día cerrado del Celec guarda Amaluza al cierre
+    (24 h) y su cambio en el día, Molino + Sopladora (MWh), Mazar real (MWh y m³/s con la kmz de la cota de ese día, no 27,5: Gemini
+    Neon 26 dic) y lo que el titular suponía para ese día como día 0 y como día 1 (desglose_7d de la primera corrida desde las 05 h de
+    ese día y del anterior, de desglose_7d.json; se copia aquí por si ese archivo se recorta). Señal congelada 26 dic: Amaluza sube ≥ 2 m
+    en el día y Molino + Sopladora < 3.000 MWh (23–25 dic: Mazar soltó 7.334 MWh hacia Amaluza, +9,2 m, y el titular supuso ~2.200).
+    Reparo del retador: con Amaluza cerca de su máximo (1.991 m) el llenado se corta solo; el 24 dic fue laborable: un episodio, no un
+    efecto del feriado. Solo lee lo que el robot ya calculó y el Celec de días cerrados (sin datos del futuro)."""
+    t = _ts_dt(ts); hoy = t.date()
+    R = _leer(F_AMALUZA_LLENADO, {}) or {}
+    fotos = dict(R.get("titular") or {})            # "AAAA-MM-DD|d0" o "|d1" → lo que el titular suponía
+    # revisor 26 dic: desglose_7d.json guarda la corrida de la mañana de cada día desde el 14 nov (escrita en su momento): se leen todas
+    for dk, d7 in sorted((_leer_json_lab(os.path.join(DIR, "desglose_7d.json")) or {}).items()):
+        if dk > hoy.isoformat() or not isinstance(d7, dict): continue
+        for x in d7.get("dias") or []:
+            if x.get("dia") in (0, 1) and x.get("fecha"):
+                fotos.setdefault(f"{x['fecha']}|d{x['dia']}", {"corrida": d7.get("ts"), "mazar_mwh": x.get("mazar_mwh_aprox"), "mazar_m3s": x.get("mazar_turb_m3s")})
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    eta = float(par["eficiencia_mazar"])
+    ks = [d for d in sorted(cel) if d < hoy.isoformat() and all(isinstance((cel[d] or {}).get(x), (int, float)) for x in ("c", "maz", "mol", "sop", "am"))]
+    filas = []
+    for d0, d1 in list(zip(ks, ks[1:]))[-90:]:
+        if (datetime.fromisoformat(d1) - datetime.fromisoformat(d0)).days != 1:
+            continue
+        x0, x1 = cel[d0], cel[d1]
+        cm, amm = (float(x0["c"]) + float(x1["c"])) / 2, (float(x0["am"]) + float(x1["am"])) / 2
+        kmz = 0.00981 * eta * max(20.0, cm - amm)          # MW por m³/s, como reparto_amaluza_dia
+        dam, ms = round(float(x1["am"]) - float(x0["am"]), 2), round(float(x1["mol"]) + float(x1["sop"]))
+        f = {"dia": d1, "amaluza_24h": round(float(x1["am"]), 2), "amaluza_cambio_m": dam, "molino_sopladora_mwh": ms,
+             "mazar_mwh_real": round(float(x1["maz"])), "mazar_m3s_real": round(float(x1["maz"]) / 24.0 / kmz, 1), "kmz_mw_por_m3s": round(kmz, 3),
+             "senal": bool(dam >= 2.0 and ms < 3000)}
+        for k in ("d0", "d1"):
+            ft = fotos.get(f"{d1}|{k}") or {}
+            if isinstance(ft.get("mazar_mwh"), (int, float)):
+                f[f"titular_{k}_mazar_mwh"] = ft["mazar_mwh"]; f[f"faltante_{k}_mwh"] = round(float(x1["maz"]) - float(ft["mazar_mwh"]))
+            if isinstance(ft.get("mazar_m3s"), (int, float)): f[f"titular_{k}_mazar_m3s"] = ft["mazar_m3s"]
+        filas.append(f)
+    lim = (hoy - timedelta(days=120)).isoformat()
+    fotos = {k: v for k, v in fotos.items() if k[:10] >= lim}
+    def _res(v):
+        r = {}
+        for nom, g in (("con_senal", [f for f in v if f["senal"]]), ("sin_senal", [f for f in v if not f["senal"]])):
+            x = [f["faltante_d0_mwh"] for f in g if "faltante_d0_mwh" in f]
+            r[nom] = {"dias": len(g), "con_titular": len(x), "faltante_d0_medio_mwh": round(statistics.mean(x)) if x else None}
+        return r
+    _escribir(F_AMALUZA_LLENADO, {"actualizado": ts, "que_es": "Amaluza al cierre y su cambio, Molino + Sopladora (MWh), Mazar real (MWh y "
+              "m³/s con la kmz de la cota del día) y lo que el titular suponía como día 0 y día 1. Señal (congelada 26 dic): Amaluza sube "
+              "≥ 2 m y Molino + Sopladora < 3.000 MWh. Solo registro (líder de Mazar 26 dic). El titular sale de desglose_7d (desde el 14 nov).", "resumen_30d": _res(filas[-30:]), "dias": filas, "titular": fotos}, compacto=True)
+    log(f"Laboratorio: amaluza_llenado: {len(filas)} días; {_res(filas[-30:])}")
 
 
 F_PARO_CCS_PAUTE = os.path.join(DIR, "paro_ccs_paute.json")

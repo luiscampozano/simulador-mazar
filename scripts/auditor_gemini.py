@@ -38,7 +38,10 @@ PENSAR_ARGON = 8000
 
 def _config(m, directo=False):
     if "flash" in m:
-        return {"temperature": 0.6, "maxOutputTokens": 24000}
+        # Auditor 26 dic: el 25 dic Argon directo agotó los 240 s y el respaldo Flash terminó MAX_TOKENS con solo 2.715 caracteres
+        # (su razonamiento se comió los 24.000): se sube a 48.000. Esa llamada costó US$ 0,17; el extra máximo es otro tanto y los
+        # topes del mes (gasto_gemini.py) no cambian.
+        return {"temperature": 0.6, "maxOutputTokens": 48000}
     if directo:
         return {"temperature": 0.6, "maxOutputTokens": SALIDA_ARGON}
     return {"temperature": 0.6, "maxOutputTokens": SALIDA_ARGON, "thinkingConfig": {"thinkingBudget": PENSAR_ARGON}}
