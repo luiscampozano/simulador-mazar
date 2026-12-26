@@ -34,6 +34,23 @@ jobs:
       # 13 nov (Luis): nowcast en SOMBRA con pysteps (no cambia avisos ni página). Si no instala, el robot sigue igual.
       - name: pysteps para el nowcast en sombra (entorno aparte, no toca el numpy del robot)
         run: timeout 300 bash -c "python -m venv /tmp/ps && /tmp/ps/bin/pip install -q pysteps opencv-python-headless requests" || { rm -rf /tmp/ps; echo "pysteps no se instalo, sin nowcast en sombra"; }
+      # 26 dic: un relevo arrancó sin poder leer la rama por raw.githubusercontent y borró las tormentas de ayer y 13 h de historia.
+      # Ahora la copia anterior se trae por git (con reintentos) ANTES de la primera vuelta; el bucle ya usa lo que hay en salida/.
+      - name: Traer lo publicado (rama "satelite")
+        timeout-minutes: 8
+        continue-on-error: true
+        run: |
+          mkdir -p salida
+          for i in 1 2 3 4 5 6; do
+            if timeout 45 git fetch -q --depth=1 origin satelite; then
+              for f in historia.json lluvia3d.json galapagos3d.json avisos_lab.json nowcast_sombra_hist.json seguimiento_sombra_hist.json tormentas_estado.json tormentas_galapagos_estado.json temperaturas_estado.json; do
+                if git show "FETCH_HEAD:$f" > "/tmp/$f" 2>/dev/null && python -c "import json,sys; json.load(open(sys.argv[1]))" "/tmp/$f"; then cp "/tmp/$f" "salida/$f"; else echo "sin $f en la rama"; fi
+              done
+              ls -l salida; exit 0
+            fi
+            echo "no se pudo leer la rama (intento $i)"; sleep 20
+          done
+          echo "::warning::no se pudo traer la rama satelite: el bucle intentará leerla por la web"
       - name: Bucle cada 10 min (~5 h 40 min)
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
         run: |

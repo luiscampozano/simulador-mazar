@@ -199,10 +199,18 @@ def balance_dia(t0, out, ESTADO=ESTADO, espera=15, ciudades=None):
                     "tormentas": [{**{k: v for k, v in x.items() if k not in ("_mask", "falta", "_nuc", "letras", "_ryp")},
                                    "activa": False, "al_cierre": bool(x.get("activa"))} for x in E["tormentas"]]}
         E = {"dia": dia, "desde": "00:00", "tormentas": [], "ayer": ayer}
-    if not E.get("ayer") or not E["ayer"].get("calendario"):   # semilla única del 14 nov (solo 00:00–24:00 de ese día)
+    zona = "galapagos" if "galapagos" in os.path.basename(ESTADO) else "continente"
+    try:   # 26 dic: tormentas de la madrugada rescatadas de la copia de las 06:42 (una sola vez, solo si el día empezó de cero después)
+        h = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tormentas_ayer_semilla.json"))).get(zona + "_hoy") or {}
+        if h.get("dia") == dia and not E.get("rescate") and all(x["nace"] > (datetime.fromisoformat(h["hasta_imagen"]) - timedelta(hours=5)).strftime("%H:%M") for x in E["tormentas"]):
+            n = max([x["id"] for x in E["tormentas"]] or [0])   # números nuevos al final: los que la página ya muestra no cambian
+            E["tormentas"] += [{**x, "id": n + i} for i, x in enumerate(h["tormentas"], 1)]; E["rescate"] = True
+    except Exception as e:
+        print("rescate de tormentas falló:", repr(e)[:120])
+    if not E.get("ayer") or not E["ayer"].get("calendario"):   # semilla (14 nov; 26 dic): solo si "ayer" se perdió y la semilla es de ese día
         try:
             sem = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tormentas_ayer_semilla.json")))
-            sem = sem["galapagos" if "galapagos" in os.path.basename(ESTADO) else "continente"]
+            sem = sem[zona]
             if sem and sem.get("dia") == (date.fromisoformat(dia) - timedelta(days=1)).isoformat():
                 E["ayer"] = sem
         except Exception:

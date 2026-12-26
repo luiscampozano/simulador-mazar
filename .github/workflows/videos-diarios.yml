@@ -101,7 +101,10 @@ jobs:
         if: env.HECHO != '1'
         run: |
           ls -l salida_videos || true
-          ls salida_videos/*.mp4 > /dev/null 2>&1 || { echo "no salió ningún video nuevo"; exit 1; }
+          ls salida_videos/*.mp4 > /dev/null 2>&1 || {
+            # 26 dic: si los otros videos del día ya están, faltar uno es aviso y no correo de error en cada respaldo
+            if [ -n "$HAY_T$HAY_L$HAY_M" ]; then echo "::warning::no salió ningún video nuevo de $DIA; los que ya estaban se conservan"; exit 0; fi
+            echo "no salió ningún video nuevo"; exit 1; }
           rm -rf /tmp/v && mkdir /tmp/v && cp salida_videos/*.mp4 /tmp/v/
           # la rama se reemplaza entera: primero se bajan los videos de ese día que ya estaban (si uno no baja, NO se empuja)
           R="https://raw.githubusercontent.com/${{ github.repository }}/videos"
