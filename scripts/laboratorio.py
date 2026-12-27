@@ -713,6 +713,37 @@ def factor_memoria_titular(aplicados):
     return f
 
 
+def c_mem_25_paute_obs(P, ctx, mod):
+    mem = ctx.get("memoria")
+    bruta = mod.get("serieMazarBruta")
+    info = mod.get("ajuste_paute") or {}
+    f = info.get("observado") if isinstance(info, dict) else None
+    if not isinstance(mem, list) or not mem:
+        return None
+    if not isinstance(bruta, list) or not bruta:
+        return None
+    if not isinstance(f, (int, float)) or isinstance(f, bool):
+        return None
+    actual = ctx.get("serieMazar") or bruta
+    if not isinstance(actual, list) or len(actual) != len(bruta):
+        return None
+    if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in bruta):
+        return None
+    if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in actual):
+        return None
+    f_cl = max(0.0, min(1.5, f * 1.0))
+    serie = [round(1.0 + (b * 1.0 - 1.0) * f_cl, 4) if b > 1.0 else a * 1.0 for a, b in zip(actual, bruta)]
+    if all(abs(x - y) < 1e-6 for x, y in zip(serie, actual)):
+        return None
+    nueva_mem = [round((x * 1.0 if isinstance(x, (int, float)) and not isinstance(x, bool) else 0.0) * 0.5, 2) for x in mem]
+    ctx["memoria"] = nueva_mem
+    ctx["serieMazar"] = serie
+    return P, ctx, {"memoria": nueva_mem, "serieMazar": serie}
+
+
+CANDIDATOS["mem_25_paute_obs"] = {"f": c_mem_25_paute_obs, "promocion": "luis", "origen": "Gemini 2026-12-27", "nombre": "Memoria al 25 % + Paute observado entero", "hipotesis": "Reducir a la mitad la memoria del titular (25 % de la cruda con demanda_real_mem) y aplicar el factor observado entero del Paute en todo el horizonte baja el error a 1–3 días y recorta el pesimismo de 7–14 días sin la pérdida a 7 días de quitar toda la memoria."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})

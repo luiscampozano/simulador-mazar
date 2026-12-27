@@ -1,0 +1,71 @@
+{
+ "fecha": "2026-12-27",
+ "modelo": "gemini-4-argon",
+ "gasto_mes_usd": 4.66,
+ "lote": {
+  "nombre": "batches/oklz6owiejibhuk2crpptp921uwtd8mpwjfn",
+  "enviado": "2026-12-27T14:51-05:00",
+  "recogido": "2026-12-27T16:30-05:00",
+  "estado_lote": "BATCH_STATE_SUCCEEDED",
+  "fin": "STOP",
+  "tokens": {
+   "promptTokenCount": 109197,
+   "candidatesTokenCount": 3518,
+   "thoughtsTokenCount": 26156
+  }
+ },
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "tendencia_1d_neutra_7d",
+    "nombre": "Tendencia 1d neutra en volumen a 7 días",
+    "hipotesis": "Corregir a mitad de fuerza el error ponderado (1-2-3) de las 3 últimas verificaciones a 1 día en los días 0–1 y devolver ese mismo volumen entre los días 3 y 6 reduce el error a 1 día más de 10 % sin empeorar el error a 7 ni 14 días.",
+    "promocion": "luis",
+    "por_que": "En IDEAS.md (26 dic) se observó que tend_mitad_coca_dia2 y pht_mitad_coca_dia2 ganan +14,2 % y +15,7 % a 1 día en la ventana de 7 días, pero listos.py los frena porque empeoran −7,3 % a 7 días y −8,5 % a 14 días frente al titular actual. Eso ocurre porque hoy el sesgo del titular es positivo a 1–3 días (+0,35 a +0,51 m) y negativo a 5–14 días (−1,15 a −4,88 m), por lo que restar caudal en el día 0 sin devolverlo deja un escalón permanente hacia abajo a 7–14 días. Al reintegrar entre los días 3 y 6 el caudal desplazado en los días 0–1, la corrección ataca rachas recientes como la del 26–27 dic (−0,38 a −0,55 m en recientes_1d) y queda neutra en volumen desde el día 7.",
+    "codigo": "def c_tendencia_1d_neutra_7d(P, ctx, mod):\n    dmap = {\"0\": 0, \"1\": 1, \"2\": 2, \"3\": 3, \"4\": 4, \"5\": 5, \"6\": 6, \"7\": 7, \"8\": 8, \"9\": 9}\n    def _horas(s):\n        if not isinstance(s, str) or len(s) < 16:\n            return None\n        for idx in (0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15):\n            if s[idx] not in dmap:\n                return None\n        y = dmap[s[0]] * 1000 + dmap[s[1]] * 100 + dmap[s[2]] * 10 + dmap[s[3]]\n        m = dmap[s[5]] * 10 + dmap[s[6]]\n        d = dmap[s[8]] * 10 + dmap[s[9]]\n        hh = dmap[s[11]] * 10 + dmap[s[12]]\n        mm = dmap[s[14]] * 10 + dmap[s[15]]\n        if m < 1 or m > 12 or d < 1 or d > 31 or hh > 23 or mm > 59:\n            return None\n        if m <= 2:\n            y -= 1\n            m += 9\n        else:\n            m -= 3\n        era = y // 400\n        yoe = y - era * 400\n        doy = (153 * m + 2) // 5 + d - 1\n        doe = yoe * 365 + yoe // 4 - yoe // 100 + doy\n        return (era * 146097 + doe) * 24.0 + hh + mm / 60.0\n\n    ac = mod.get(\"aciertos\") or {}\n    rec = [x for x in (ac.get(\"recientes_1d\") or [])\n           if isinstance(x, dict) and isinstance(x.get(\"err\"), (int, float))\n           and not isinstance(x.get(\"err\"), bool) and _horas(x.get(\"obj_ts\")) is not None]\n    if len(rec) < 3:\n        return None\n    r3 = sorted(rec, key=lambda x: _horas(x[\"obj_ts\"]))[-3:]\n    h_now = _horas(mod.get(\"_ts\"))\n    h_ult = _horas(r3[-1][\"obj_ts\"])\n    if h_now is None or h_ult is None or (h_now - h_ult) > 12.0 or (h_now - h_ult) < 0.0:\n        return None\n    e = (r3[0][\"err\"] * 1.0 + 2.0 * r3[1][\"err\"] + 3.0 * r3[2][\"err\"]) / 6.0\n    cm = mod.get(\"curva_mazar\") or {}\n    a = cm.get(\"a\") * 1.0 if isinstance(cm.get(\"a\"), (int, float)) and not isinstance(cm.get(\"a\"), bool) else 3.6595\n    b = cm.get(\"b\") * 1.0 if isinstance(cm.get(\"b\"), (int, float)) and not isinstance(cm.get(\"b\"), bool) else 0.12497\n    cota = ctx.get(\"cota\") * 1.0 if isinstance(ctx.get(\"cota\"), (int, float)) and not isinstance(ctx.get(\"cota\"), bool) else 2115.0\n    dvdz = a + b * max(0.0, cota - 2115.0)\n    q0 = max(-40.0, min(40.0, -0.5 * e * dvdz / 0.0864))\n    corr = []\n    for d in range(60):\n        if d == 0:\n            corr.append(q0)\n        elif d == 1:\n            corr.append(0.25 * q0)\n        elif 3 <= d <= 6:\n            corr.append(-0.3125 * q0)\n        else:\n            corr.append(0.0)\n    base = list(ctx.get(\"memoria\") or [])\n    n = max(len(base), len(corr))\n    out = []\n    for i in range(n):\n        vb_raw = base[min(i, len(base) - 1)] if base else 0.0\n        vb = vb_raw * 1.0 if isinstance(vb_raw, (int, float)) and not isinstance(vb_raw, bool) else 0.0\n        vc = corr[i] if i < len(corr) else 0.0\n        out.append(round(vb + vc, 2))\n    ctx[\"memoria\"] = out\n    return P, ctx, {\"memoria\": out}"
+   },
+   "estado": "rechazada por validación: función no permitida: _horas"
+  },
+  {
+   "propuesta": {
+    "id": "amaluza_drenaje_alta",
+    "nombre": "Drenaje operativo con Amaluza alta",
+    "hipotesis": "Cuando Amaluza supera 1.979,0 m s. n. m., drenar su volumen excedente sobre esa cota con constante de tiempo de 12 días (tope 2,0 hm³/día en amaluzaRitmo) reduce el error a 1 día tras llenados de Amaluza y recorta el sesgo pesimista a 5–14 días.",
+    "promocion": "luis",
+    "por_que": "El registro amaluza_llenado (IDEAS.md, 26 dic) mostró que tras subir +3,44 m el 25 dic y quedar a ~3,5 m de su máximo (1.991 m), el llenado de Amaluza se detiene y Molino/Sopladora pasan a usar ese embalse. Sin embargo, el robot calcula amaluzaRitmo como max(0, vol_hace7d − vol_hoy)/7: después de una subida queda en 0,0 y supone que Amaluza no aportará agua en 60 días, explicando parte de las 8 corridas seguidas con error −0,38 a −0,55 m a 1 día del 26–27 dic y el pesimismo a 5–14 días (−1,15 a −4,88 m). Activar el ritmo de desembalse del excedente sobre 1.979 m descarga a Mazar de forma física sin agotar am_rest y no altera las corridas con Amaluza normal o baja.",
+    "codigo": "def c_amaluza_drenaje_alta(P, ctx, mod):\n    am_cota = ctx.get(\"amaluzaCota\")\n    am_par = mod.get(\"amaluza\")\n    if not isinstance(am_cota, (int, float)) or isinstance(am_cota, bool):\n        return None\n    if not isinstance(am_par, dict):\n        return None\n    piso = am_par.get(\"piso\")\n    area = am_par.get(\"area\")\n    if not isinstance(piso, (int, float)) or isinstance(piso, bool):\n        return None\n    if not isinstance(area, (list, tuple)) or len(area) < 2:\n        return None\n    if not isinstance(area[0], (int, float)) or not isinstance(area[1], (int, float)):\n        return None\n    if isinstance(area[0], bool) or isinstance(area[1], bool):\n        return None\n    a = area[0] * 1.0\n    b = area[1] * 1.0\n    piso = piso * 1.0\n    am_cota = am_cota * 1.0\n    if am_cota <= 1979.0 or am_cota <= piso:\n        return None\n    def _vol(h):\n        if h <= piso:\n            return 0.0\n        return a * (h - piso) + b * ((h - 1971.0) ** 2 - (piso - 1971.0) ** 2) / 2.0\n    exc = _vol(am_cota) - _vol(1979.0)\n    if exc <= 0.05:\n        return None\n    r_raw = ctx.get(\"amaluzaRitmo\")\n    ritmo_act = max(0.0, r_raw * 1.0) if isinstance(r_raw, (int, float)) and not isinstance(r_raw, bool) else 0.0\n    ritmo_dren = min(2.0, exc / 12.0)\n    if ritmo_dren <= ritmo_act + 0.01:\n        return None\n    nuevo = round(ritmo_dren, 3)\n    ctx[\"amaluzaRitmo\"] = nuevo\n    return P, ctx, {\"amaluzaRitmo\": nuevo}"
+   },
+   "estado": "rechazada por validación: función no permitida: _vol"
+  },
+  {
+   "propuesta": {
+    "id": "mem_25_paute_obs",
+    "nombre": "Memoria al 25 % + Paute observado entero",
+    "hipotesis": "Reducir a la mitad la memoria del titular (25 % de la cruda con demanda_real_mem) y aplicar el factor observado entero del Paute en todo el horizonte baja el error a 1–3 días y recorta el pesimismo de 7–14 días sin la pérdida a 7 días de quitar toda la memoria.",
+    "promocion": "luis",
+    "por_que": "En el marcador del 27 dic, memoria_mitad mejora al titular de 1 a 5 días (0,760 vs 0,773 m a 1d con mediana 0,713 vs 0,731; 1,566 vs 1,619 a 2d; 2,448 vs 2,548 a 3d) evitando el deterioro a 7 días de sin_memoria (2,898 vs 2,773 m) que penaliza a sin_mem_paute_obs. Al mismo tiempo, el factor observado entero del Paute sobre el titular actual (visible en humedo_completo) baja la mediana a 1 día a 0,708 m y reduce el error medio a 7, 10 y 14 días (2,708 vs 2,773 m; 4,004 vs 4,245 m; 4,339 vs 5,218 m). Unir ambas piezas ataca el rezago de corto plazo y el pesimismo de −4,88 m a 14 días.",
+    "codigo": "def c_mem_25_paute_obs(P, ctx, mod):\n    mem = ctx.get(\"memoria\")\n    bruta = mod.get(\"serieMazarBruta\")\n    info = mod.get(\"ajuste_paute\") or {}\n    f = info.get(\"observado\") if isinstance(info, dict) else None\n    if not isinstance(mem, list) or not mem:\n        return None\n    if not isinstance(bruta, list) or not bruta:\n        return None\n    if not isinstance(f, (int, float)) or isinstance(f, bool):\n        return None\n    actual = ctx.get(\"serieMazar\") or bruta\n    if not isinstance(actual, list) or len(actual) != len(bruta):\n        return None\n    if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in bruta):\n        return None\n    if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in actual):\n        return None\n    f_cl = max(0.0, min(1.5, f * 1.0))\n    serie = [round(1.0 + (b * 1.0 - 1.0) * f_cl, 4) if b > 1.0 else a * 1.0 for a, b in zip(actual, bruta)]\n    if all(abs(x - y) < 1e-6 for x, y in zip(serie, actual)):\n        return None\n    nueva_mem = [round((x * 1.0 if isinstance(x, (int, float)) and not isinstance(x, bool) else 0.0) * 0.5, 2) for x in mem]\n    ctx[\"memoria\"] = nueva_mem\n    ctx[\"serieMazar\"] = serie\n    return P, ctx, {\"memoria\": nueva_mem, \"serieMazar\": serie}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2131.49,
+     2141.7,
+     2150.4
+    ],
+    "candidato_1_7_14": [
+     2131.47,
+     2141.94,
+     2151.33
+    ],
+    "cambios_mod": [
+     "memoria",
+     "serieMazar"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  }
+ ],
+ "estado": "1 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-27-mem_25_paute_obs"
+}
