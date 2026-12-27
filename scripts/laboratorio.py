@@ -871,6 +871,8 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     except Exception as e: log(f"Laboratorio: lluvia_coca_pron no se guardó: {e}")
     try: _registrar_feriado_mazar(ts, log)   # cerebro 22 dic: Mazar y complejo Paute del titular en Navidad y Año Nuevo vs Celec (solo registro)
     except Exception as e: log(f"Laboratorio: feriado_mazar no se guardó: {e}")
+    try: _registrar_feriado_3d(ts, par, log)   # cerebro 27 dic: víspera, feriado y día siguiente, titular vs Celec (solo registro)
+    except Exception as e: log(f"Laboratorio: feriado_3d no se guardó: {e}")
     try: _registrar_amaluza_llenado(ts, par, log)   # cerebro 26 dic: Amaluza que se llena con Molino parado y Mazar del titular (solo registro)
     except Exception as e: log(f"Laboratorio: amaluza_llenado no se guardó: {e}")
     try: _registrar_paro_ccs_paute(ts, mod, log)   # cerebro 23 dic: días con paro de Coca Codo, cuánto cubrió el Paute y Mazar Celec (solo registro)
@@ -9033,3 +9035,106 @@ for _cid, _m, _n, _rep in (("lluvia_gfs_paute", "gfs_seamless", "GFS (EE. UU.)",
                f"lluvia. Reparo: {_rep}. CONGELADO 2026-12-26, prueba desde el 27 dic; resultado incierto. Leer con ≥ 14 días; solo las 2 "
                "mejores lluvias se cruzarán después con las 5 mejores versiones (no todas con todas: ganarían varias por azar).",
                origen="Luis 2026-12-26")
+
+
+# ───────────── Auditor 27 dic: cerebros 25 y 27 dic (aprobación permanente de Luis, 7 nov; revisor Claude independiente) ─────────────
+def c_pobs5_reparto_coca2(P, ctx, mod):
+    """Líder de Mazar 25 dic ('pobs5_reparto_coca2'), aplazado ese día porque la pieza del reparto tenía 5 días (el retador y Gemini Neon:
+    la regla pide ≥ 7 por pieza); hoy tiene 7. sin_mem_paute_obs_5d (sin memoria + Paute observado en los días 1–5) y después
+    reparto_patron_coca2_sin_auto (patrón histórico + Coca real desde el día 2 + reparto de Amaluza + autoajuste en 1). El reparto va al
+    final porque fija el MWh de Mazar de los días 0–1 vía memoria (sin_memoria la borraría). Estricta: si una pieza no corre, no corre."""
+    return _combinar(P, ctx, mod, c_sin_mem_paute_obs_5d, c_reparto_patron_coca2_sin_auto)
+
+
+_cand_3nov("pobs5_reparto_coca2", c_pobs5_reparto_coca2,
+           "Sin memoria + Paute observado (días 1–5) + patrón, Coca real desde el día 2, reparto de Amaluza y sin autoajuste",
+           "Cerebro 25 dic (líder): las dos piezas tocan cosas distintas (entrada del Paute frente a patrón, Coca y reparto Mazar–Amaluza). "
+           "Revisor 27 dic: el reparto de Amaluza no actúa con cota ≥ 2.127 m (desde el 19 dic): mientras siga así, la segunda pieza solo "
+           "aporta patrón histórico, Coca real desde el día 2 y autoajuste en 1. Marcador del 27 dic 14:00: sin_mem_paute_obs_5d +7,0 % a 1 "
+           "día (7 días, 102 casos; +7,3 % a 7 días) y reparto_patron_coca2_sin_auto +2,3 % a 1 día (7 días, 139 casos; −2,3 % a 7 días con "
+           "1 solo día medido). Reparos: Gemini Neon (25 dic) vio error medio alto de las dos piezas "
+           "(0,900 y 0,889 m; sesgo +1,47 m a 3 días en la del reparto); elegidas mirando el marcador (sesgo de selección); solo corre "
+           "cuando hay subidas prometidas en los días 1–5. CONGELADO 2026-12-27. Espera +2 % a 1 día(s) (el líder prometía +3; prudente).",
+           origen="cerebro 2026-12-25")
+
+
+F_FERIADO_3D = os.path.join(DIR, "feriado_3d.json")
+
+
+def _registrar_feriado_3d(ts, par, log=print):
+    """feriado_3d (líder de Mazar 27 dic, 'ampliar feriado_mazar'; solo registro): para Navidad y Año Nuevo, la víspera, el feriado y el
+    día siguiente. Por cada corrida de la mañana de 0 a 3 días antes de la víspera (desglose_7d.json, escrito en su momento), el MWh de
+    Mazar que el titular suponía para esos tres días y su suma; cuando el Celec cierra los tres días, los reales, la suma y el faltante
+    (real − titular) en MWh y en m³/s·día con la kmz de la cota de cada día (MW por m³/s = 0,00981 × eficiencia × (cota − Amaluza), como
+    amaluza_llenado). Para saber si el turbinado de un feriado se compensa en 3 días (24–26 dic: 3.117 / 2.226 / 0 MWh). Reparo del
+    retador: Amaluza ya se llenaba desde el 21 dic (crecida) y el máximo fue el 24, laborable: un caso, causa confundida; por eso se
+    guarda también Amaluza al cierre de 2 días antes del feriado y su cambio en los 3 días. Solo lee datos escritos antes (sin futuro)."""
+    t = _ts_dt(ts); hoy = t.date()
+    R = _leer(F_FERIADO_3D, {}) or {}
+    prev = {f.get("feriado"): f for f in (R.get("filas") or []) if isinstance(f, dict)}
+    d7all = _leer_json_lab(os.path.join(DIR, "desglose_7d.json")) or {}
+    cel = _leer_json_lab(F_CELEC_DIA) or {}
+    eta = float(par["eficiencia_mazar"])
+    filas = []
+    for fer in _FERIADOS_MAZAR:
+        fd = datetime.fromisoformat(fer).date()
+        tres = [(fd + timedelta(days=k)).isoformat() for k in (-1, 0, 1)]
+        f = dict(prev.get(fer) or {})
+        f.update({"feriado": fer, "dias": tres})
+        tit = dict(f.get("titular") or {})
+        for k in range(0, 4):                               # corrida de la mañana de k días antes de la víspera
+            dk = (fd - timedelta(days=1 + k)).isoformat()
+            if dk > hoy.isoformat() or dk in tit: continue
+            d7 = d7all.get(dk)
+            if not isinstance(d7, dict): continue
+            por = {x.get("fecha"): x.get("mazar_mwh_aprox") for x in (d7.get("dias") or []) if isinstance(x, dict)}
+            v = [por.get(d) for d in tres]
+            if all(isinstance(x, (int, float)) for x in v):
+                tit[dk] = {"corrida": d7.get("ts"), "dias_antes_vispera": k, "mazar_mwh": [round(float(x)) for x in v],
+                           "suma_mwh": round(sum(float(x) for x in v))}
+        f["titular"] = dict(sorted(tit.items()))
+        am0 = (cel.get((fd - timedelta(days=2)).isoformat()) or {}).get("am")
+        if isinstance(am0, (int, float)): f["amaluza_antes"] = round(float(am0), 2)
+        xs = [cel.get(d) or {} for d in tres]
+        if all(all(isinstance(x.get(c), (int, float)) for c in ("maz", "c", "am")) for x in xs):
+            kmz = [0.00981 * eta * max(20.0, float(x["c"]) - float(x["am"])) for x in xs]
+            real = [float(x["maz"]) for x in xs]
+            f["real_mwh"] = [round(x) for x in real]; f["real_suma_mwh"] = round(sum(real))
+            f["real_m3s_dia"] = round(sum(r / 24.0 / k for r, k in zip(real, kmz)), 1)
+            f["kmz_mw_por_m3s"] = [round(k, 3) for k in kmz]
+            if isinstance(am0, (int, float)): f["amaluza_cambio_3d_m"] = round(float(xs[-1]["am"]) - float(am0), 2)
+            for dk, tt in f["titular"].items():
+                tt["faltante_suma_mwh"] = round(sum(real) - tt["suma_mwh"])
+                tt["faltante_m3s_dia"] = round(sum((r - m) / 24.0 / k for r, m, k in zip(real, tt["mazar_mwh"], kmz)), 1)
+                tt["faltante_feriado_mwh"] = round(real[1] - tt["mazar_mwh"][1])
+        filas.append(f)
+    _escribir(F_FERIADO_3D, {"actualizado": ts, "que_es": "Víspera, feriado y día siguiente (Navidad y Año Nuevo): MWh de Mazar que el titular "
+              "suponía (corridas de la mañana de 0–3 días antes de la víspera) contra el Celec, en MWh y en m³/s·día con la kmz de la cota de "
+              "cada día; Amaluza 2 días antes del feriado y su cambio en los 3 días. Solo registro (líder de Mazar 27 dic; un caso no prueba "
+              "nada: Amaluza ya se llenaba antes de Navidad).", "filas": filas}, compacto=True)
+    log(f"Laboratorio: feriado_3d: {[(f['feriado'], f.get('real_suma_mwh'), len(f.get('titular') or {})) for f in filas]}")
+
+
+def c_memoria_corta_fase50(P, ctx, mod):
+    """Gemini 26 dic (rama candidato/gemini-2026-12-26-memoria_mitad_antisesgo_1d; revisor Claude independiente: APROBADO CON CAMBIOS):
+    memoria al 50 % los días 0–1, 25 % el día 2, 10 % el día 3 y 0 desde el día 4. La lista se rellena hasta 5 elementos con el último
+    valor (como memoria_desde_dia3): con una memoria corta el robot repite el último valor y el desvanecimiento no ocurriría."""
+    mem = ctx.get('memoria')
+    if not mem or not isinstance(mem, list):
+        return None
+    mem = list(mem) + [mem[-1]] * max(0, 5 - len(mem))
+    factores = [0.5, 0.5, 0.25, 0.10]
+    nueva = [round(float(x or 0.0) * (factores[d] if d < len(factores) else 0.0), 2) for d, x in enumerate(mem)]
+    if all(abs(x) < 0.005 for x in nueva):
+        nueva = None
+    ctx['memoria'] = nueva
+    return P, ctx, {'memoria': nueva}
+
+
+CANDIDATOS["memoria_corta_fase50"] = {"f": c_memoria_corta_fase50, "promocion": "luis", "origen": "Gemini 2026-12-26",
+    "nombre": "Memoria al 50 % desvanecida al día 4",
+    "hipotesis": "Igual a memoria_mitad a 1–2 días; se mide si recortar la cola de la memoria (25 % el día 2, 10 % el día 3, 0 desde el 4) "
+                 "mejora o empeora a 7–14 días. Ojo: los porcentajes son sobre la memoria que ya llega × 0,5 por demanda_real_mem (titular), "
+                 "o sea 25 % de la cruda los días 0–1. El marcador del 27 dic no respalda que la memoria cree inercia a 7 días: allí quitarla "
+                 "empeora (sin_memoria −4,5 %, memoria_mitad −1,2 %). Hoy 2.141,91 / 2.151,29 m a 7/14 días contra 2.141,93 / 2.150,67 del "
+                 "titular. Espera 0 % a 1 día(s) y ±1 % a 7 días (resultado incierto)."}
