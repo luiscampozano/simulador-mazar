@@ -8915,8 +8915,12 @@ _cand_3nov("feriado_sin_apagado", c_feriado_sin_apagado, "Feriados como día nor
 F_LLUVIA_MM = os.path.join(DIR, "lluvia_multimodelo.json")
 # Lluvia de referencia ÷ lluvia pronosticada en los 2 puntos del Paute, ago–ene 2024–2026, 509 días (scripts/sesgo_multimodelo.py).
 # CONGELADO 2026-12-26. Con los sesgos calculados SOLO hasta jul 2026 y probados en ago–dic 2026 (141 días), el error de la lluvia en
-# 5 días fue: ECMWF solo 7,9 mm; ECMWF + GFS 4,8; con GEM 6,9; con GEM e ICON 7,8. Por eso solo entran ECMWF y GFS (ICON da un tercio de la
-# lluvia y su sesgo no es estable). Reparos: es lluvia prevista a corto plazo, y la referencia (archivo de Open-Meteo) también es un modelo.
+# 5 días fue: ECMWF solo 7,9 mm; ECMWF + GFS 4,8; con GEM 6,9; con GEM e ICON 7,8.
+# Por eso entran ECMWF y GFS (ICON da un tercio de la lluvia y su sesgo no es estable). OJO: esa ventaja es de UNA temporada y la
+# combinación se eligió con esos mismos días. En ago–ene 2024–25 y 2025–26 la mezcla no fue mejor (9,4 vs 8,4 y 7,9 vs 6,7 mm, sesgo de
+# las otras temporadas) y en los 509 días empata (8,1 vs 8,0). El sesgo de GFS también cambia por temporada (1,21 a 1,53).
+# Más reparos: es lluvia prevista a corto plazo; la referencia (archivo de Open-Meteo) también es un modelo; y el autoajuste del
+# caudal se aprendió con ECMWF solo (el 26 dic decía que llegaba MÁS agua que la prometida, y este candidato promete menos).
 _MM_SESGO = {"ecmwf_ifs025": 0.716, "gfs_seamless": 1.367}
 _MM_HORAS = 5.5   # se vuelve a bajar cada ~6 h (los modelos salen cada 6–12 h)
 
@@ -8934,6 +8938,8 @@ def _lluvia_multimodelo(ts):
     for m in _MM_SESGO:
         pt = [dict(zip(l["daily"]["time"], l["daily"].get("precipitation_sum_" + m) or [])) for l in j]
         out[m] = {d: round((pt[0][d] + pt[1][d]) / 2, 2) for d in pt[0] if pt[0][d] is not None and pt[1].get(d) is not None}
+    if not all(out.values()):
+        return None   # falta un modelo: no se guarda, así se reintenta en la corrida siguiente
     _escribir(F_LLUVIA_MM, {"ts": ts, "que_es": "Lluvia prevista en el Paute por modelo, sin corregir (Open-Meteo). Solo sombra.", "modelos": out}, compacto=True)
     return out
 
@@ -8960,7 +8966,7 @@ def _serie_paute_lluvia(par, q0, hoy, lluvia, dias=61):
 
 
 def _mezcla_lluvia(modelos, sesgos, hoy):
-    """Días pasados y hoy: ECMWF (lo mismo que el titular). Desde mañana: media de los dos modelos, cada uno corregido por
+    """Días pasados y hoy: ECMWF (lo mismo que el titular mientras su sesgo siga en 0,716). Desde mañana: media de los dos modelos, cada uno corregido por
     su propio sesgo; con menos de 2 modelos no hay dato (la serie usa lo normal de la fecha)."""
     h = hoy.isoformat(); out = {d: v * sesgos["ecmwf_ifs025"] for d, v in modelos["ecmwf_ifs025"].items() if d <= h}
     for d in sorted({d for m in modelos.values() for d in m if d > h}):
@@ -8990,6 +8996,7 @@ def c_lluvia_multimodelo_paute(P, ctx, mod):
 _cand_3nov("lluvia_multimodelo_paute", c_lluvia_multimodelo_paute, "Lluvia del Paute: media de ECMWF y GFS (no solo ECMWF)",
            "El titular calcula el caudal del Paute con la lluvia de un solo modelo (ECMWF); el 26 dic eso llevó la proyección a ~2.150 m con el "
            "río de bajada, y GFS daba mucho menos. Se promedian los dos, cada uno corregido por su sesgo en la cuenca. Actúa desde mañana; "
-           "los días pasados, los coeficientes y el autoajuste no cambian. CONGELADO 2026-12-26, prueba desde el 27 dic. Espera poco o nada "
-           "a 1–2 días y entre 0 y +5 % a 5–14 días. Leer con ≥ 14 días.",
+           "los días pasados, los coeficientes y el autoajuste no cambian. CONGELADO 2026-12-26, prueba desde el 27 dic. Espera casi nada "
+           "a 1 día y resultado incierto a 3–14 días (puede ganar o perder): la mezcla ganó en ago–dic 2026, pero no en las dos temporadas "
+           "anteriores. Leer con ≥ 14 días.",
            origen="Luis 2026-12-26")
