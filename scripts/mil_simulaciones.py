@@ -6,11 +6,15 @@ En cada simulación se sortea a la vez, y con errores MEDIDOS (scripts/mil_sim_p
   4. la demanda y las otras hidroeléctricas: un caso de los errores medidos a 3 y 7 días, sin su error promedio.
 Se guarda por corrida el p10, p50 y p90 a 1, 3, 7 y 14 días (la franja p10–p90 debería contener lo real 8 de cada 10 veces) y se
 cuenta si la cota real cayó dentro.
-REGLA (fijada antes de empezar; prueba desde la primera corrida del 27 dic): se propone a Luis como región si, con ≥ 14 días ya
-verificados, contiene lo real entre 65 y 95 % de los DÍAS (promedio por día, no por corrida) a 3 y a 7 días. A 14 días, igual, desde
-el 24 ene. El p50 se compara con el titular por error medio. Reparos: el sesgo de cada ensamble sale de 39 días de una sola temporada
-(el de GFS NO es el del modelo suelto: 0,80 contra 1,37); la franja
-no incluye cómo decida operar Mazar el Cenace, ni errores de las fuentes que hoy no se conocen."""
+REGLA (fijada antes de empezar; prueba desde la primera corrida del 27 dic): se lee UNA sola vez, el 31 ene 2027, con ≥ 28 días ya
+verificados a 3 y a 7 días; a 14 días, el 14 feb. Se propone a Luis como región si contiene lo real entre 65 y 95 % de los DÍAS (promedio
+por día, no por corrida); si pasa de 95 %, no se descarta: se informa como franja demasiado ancha. Lo que diga el json en otras fechas
+no decide. El p50 se compara con el titular por error medio.
+REPAROS: el sesgo de cada ensamble sale de 39 días de una sola temporada (el de GFS NO es el del modelo suelto: 0,80 contra 1,37); GFS llega
+a ~9 días y después usa la lluvia normal; el ruido del río es algo corto (volumen de 14 días: 0,225 simulado contra 0,294 real, en
+logaritmo); a los errores de otras hidroeléctricas y demanda se les quitó su promedio (+338 y +90 MW: unos 250 MW a favor de Mazar), y si
+eso sigue lo real caerá más veces por encima; el Coca se escala sobre la serie del río (si serieCoca pasa a ser MW con tope, revisar);
+y no incluye cómo decida operar Mazar el Cenace."""
 import copy, json, math, os, random, statistics as st, sys, time, urllib.error, urllib.request
 from datetime import datetime, timedelta, timezone
 
@@ -103,7 +107,8 @@ def verificar(reg):
         por = {}
         for ts, c in reg["corridas"].items():
             if ts[:10] < DESDE: continue
-            real = H.get((datetime.fromisoformat(ts) + timedelta(days=h)).strftime("%Y-%m-%dT%H"))
+            real = c.get("real", {}).get(str(h), H.get((datetime.fromisoformat(ts) + timedelta(days=h)).strftime("%Y-%m-%dT%H")))
+            if real is not None: c.setdefault("real", {})[str(h)] = real   # la cota horaria solo se guarda 30 días: se copia aquí
             if real is None or str(h) not in c: continue
             a, b, z = c[str(h)]
             por.setdefault(ts[:10], []).append((a <= real <= z, abs(b - real), abs(c["titular"][str(h)] - real), z - a, real > z))
@@ -117,7 +122,7 @@ def verificar(reg):
 def main():
     import robot as R, laboratorio as L
     reg = leer(F_SAL, None) or {"que_es": "Sombra de Luis (26 dic): 1.000 simulaciones por corrida. Por plazo en días: [p10, p50, p90] de la cota. "
-                                          "Regla y reparos en scripts/mil_simulaciones.py. No se publica.", "congelado": "2026-12-26", "desde": DESDE, "corridas": {}}
+                                          "Regla y reparos en scripts/mil_simulaciones.py. La página no lo muestra.", "congelado": "2026-12-26", "desde": DESDE, "corridas": {}}
     D = leer("datos.json"); t0 = time.time()
     try:
         ts, X, tit = simular_mil(D, leer("parametros_modelo.json"), R, L)
