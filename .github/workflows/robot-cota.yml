@@ -58,6 +58,12 @@ jobs:
         timeout-minutes: 1
         run: python3 scripts/caidas_demanda.py
 
+      - name: Mil simulaciones de Mazar (en sombra; Luis 26 dic)
+        if: github.event_name != 'push'
+        continue-on-error: true
+        timeout-minutes: 4
+        run: python3 scripts/mil_simulaciones.py
+
       - name: Guardar cambios
         if: github.event_name != 'push'
         run: |

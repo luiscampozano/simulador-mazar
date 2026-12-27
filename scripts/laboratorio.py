@@ -8922,6 +8922,9 @@ F_LLUVIA_MM = os.path.join(DIR, "lluvia_multimodelo.json")
 # Más reparos: es lluvia prevista a corto plazo; la referencia (archivo de Open-Meteo) también es un modelo; y el autoajuste del
 # caudal se aprendió con ECMWF solo (el 26 dic decía que llegaba MÁS agua que la prometida, y este candidato promete menos).
 _MM_SESGO = {"ecmwf_ifs025": 0.716, "gfs_seamless": 1.367}
+# Luis 26 dic 21:23: además, cada modelo de lluvia por separado (sesgos de los mismos 509 días; CONGELADOS 2026-12-26)
+_MM_SESGO_SOLO = {"gfs_seamless": 1.367, "gem_seamless": 1.032, "icon_seamless": 3.049}
+_MM_BAJAR = ["ecmwf_ifs025", "gfs_seamless", "gem_seamless", "icon_seamless"]
 _MM_HORAS = 5.5   # se vuelve a bajar cada ~6 h (los modelos salen cada 6–12 h)
 
 
@@ -8931,15 +8934,15 @@ def _lluvia_multimodelo(ts):
     if R.get("ts") and 0 <= (t - _ts_dt(R["ts"])).total_seconds() / 3600 < _MM_HORAS and str(R["ts"])[:10] == t.date().isoformat():
         return R["modelos"]
     j = _om("https://api.open-meteo.com/v1/forecast?latitude=-2.75,-2.55&longitude=-78.85,-78.60&daily=precipitation_sum&past_days=31"
-            "&forecast_days=16&models=" + ",".join(_MM_SESGO) + "&timezone=America%2FGuayaquil")
+            "&forecast_days=16&models=" + ",".join(_MM_BAJAR) + "&timezone=America%2FGuayaquil")
     if not isinstance(j, list) or len(j) != 2:
         return None
     out = {}
-    for m in _MM_SESGO:
+    for m in _MM_BAJAR:
         pt = [dict(zip(l["daily"]["time"], l["daily"].get("precipitation_sum_" + m) or [])) for l in j]
         out[m] = {d: round((pt[0][d] + pt[1][d]) / 2, 2) for d in pt[0] if pt[0][d] is not None and pt[1].get(d) is not None}
-    if not all(out.values()):
-        return None   # falta un modelo: no se guarda, así se reintenta en la corrida siguiente
+    if not all(out[m] for m in _MM_SESGO):
+        return None   # falta ECMWF o GFS: no se guarda, así se reintenta en la corrida siguiente
     _escribir(F_LLUVIA_MM, {"ts": ts, "que_es": "Lluvia prevista en el Paute por modelo, sin corregir (Open-Meteo). Solo sombra.", "modelos": out}, compacto=True)
     return out
 
@@ -8983,14 +8986,14 @@ def c_lluvia_multimodelo_paute(P, ctx, mod):
     if not ts or q0 <= 0 or not par or P.get("wPaute") != "auto":
         return None
     M = _lluvia_multimodelo(ts)
-    if not M or sum(1 for m in M.values() if m) < 2 or not M.get("ecmwf_ifs025"):
+    if not M or not all(M.get(m) for m in _MM_SESGO):
         return None
     hoy = _ts_dt(ts).date()
     s = _serie_paute_lluvia(par, q0, hoy, _mezcla_lluvia(M, _MM_SESGO, hoy))
     f = float((mod.get("ajuste_paute") or {}).get("factor") or 1.0)
     s = [round(1 + (x - 1) * f, 4) if x > 1 else x for x in s]
     ctx["serieMazar"] = s
-    return P, ctx, {"serieMazar": s[:16], "modelos": [m for m in M if M[m]]}
+    return P, ctx, {"serieMazar": s[:16], "modelos": list(_MM_SESGO)}
 
 
 _cand_3nov("lluvia_multimodelo_paute", c_lluvia_multimodelo_paute, "Lluvia del Paute: media de ECMWF y GFS (no solo ECMWF)",
@@ -9000,3 +9003,33 @@ _cand_3nov("lluvia_multimodelo_paute", c_lluvia_multimodelo_paute, "Lluvia del P
            "a 1 día y resultado incierto a 3–14 días (puede ganar o perder): la mezcla ganó en ago–dic 2026, pero no en las dos temporadas "
            "anteriores. Leer con ≥ 14 días.",
            origen="Luis 2026-12-26")
+
+
+def _c_lluvia_un_modelo(modelo):
+    """Luis 26 dic: el titular con la lluvia de UN solo modelo desde mañana (días pasados y hoy: ECMWF, como el titular). Donde el modelo no
+    llega (ICON, ~7 días) la serie usa la lluvia normal de la fecha."""
+    def f(P, ctx, mod):
+        ts = mod.get("_ts"); q0 = float(P.get("qMazar") or 0); par = mod.get("_par")
+        if not ts or q0 <= 0 or not par or P.get("wPaute") != "auto":
+            return None
+        M = _lluvia_multimodelo(ts)
+        if not M or not M.get(modelo) or not M.get("ecmwf_ifs025"):
+            return None
+        hoy = _ts_dt(ts).date(); h = hoy.isoformat()
+        ll = {d: v * _MM_SESGO["ecmwf_ifs025"] for d, v in M["ecmwf_ifs025"].items() if d <= h}
+        ll.update({d: v * _MM_SESGO_SOLO[modelo] for d, v in M[modelo].items() if d > h})
+        k = float((mod.get("ajuste_paute") or {}).get("factor") or 1.0)
+        s = [round(1 + (x - 1) * k, 4) if x > 1 else x for x in _serie_paute_lluvia(par, q0, hoy, ll)]
+        ctx["serieMazar"] = s
+        return P, ctx, {"serieMazar": s[:16], "modelos": [modelo]}
+    return f
+
+
+for _cid, _m, _n, _rep in (("lluvia_gfs_paute", "gfs_seamless", "GFS (EE. UU.)", "su sesgo cambió de 1,21 a 1,53 entre temporadas"),
+                           ("lluvia_gem_paute", "gem_seamless", "GEM (Canadá)", "su error diario fue casi el doble que el de ECMWF"),
+                           ("lluvia_icon_paute", "icon_seamless", "ICON (Alemania)", "ve un tercio de la lluvia y su sesgo es inestable (7,2 en 2026)")):
+    _cand_3nov(_cid, _c_lluvia_un_modelo(_m), f"Lluvia del Paute solo con {_n}",
+               f"El titular con la lluvia de {_n} en vez de ECMWF, corregida por su sesgo en la cuenca, para saber cuánto pesa el modelo de "
+               f"lluvia. Reparo: {_rep}. CONGELADO 2026-12-26, prueba desde el 27 dic; resultado incierto. Leer con ≥ 14 días; solo las 2 "
+               "mejores lluvias se cruzarán después con las 5 mejores versiones (no todas con todas: ganarían varias por azar).",
+               origen="Luis 2026-12-26")
