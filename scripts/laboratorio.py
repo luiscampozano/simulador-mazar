@@ -9138,3 +9138,71 @@ CANDIDATOS["memoria_corta_fase50"] = {"f": c_memoria_corta_fase50, "promocion": 
                  "o sea 25 % de la cruda los días 0–1. El marcador del 27 dic no respalda que la memoria cree inercia a 7 días: allí quitarla "
                  "empeora (sin_memoria −4,5 %, memoria_mitad −1,2 %). Hoy 2.141,91 / 2.151,29 m a 7/14 días contra 2.141,93 / 2.150,67 del "
                  "titular. Espera 0 % a 1 día(s) y ±1 % a 7 días (resultado incierto)."}
+
+
+# ───────────── Auditor 28 dic: comité 28 dic (4b; aprobación permanente de Luis, 7 nov; revisor Claude independiente) ─────────────
+_MC_SUBE, _MC_MM = 1.30, 10.0   # caudal del último día cerrado > 1,30 × el del día anterior y lluvia del Paute ese día ≥ 10 mm. CONGELADO 2026-12-28
+
+
+def c_memoria_mitad_crecida(P, ctx, mod):
+    """comite_20261228_2 (idea del comité 28 dic, mazar_tendencia): la memoria de 48 h a la mitad SOLO cuando una crecida real está
+    confirmada por dos datos ya cerrados: el caudal de entrada del Celec diario del último día cerrado subió > 30 % frente al día
+    anterior (_q_celec_hasta: solo días anteriores a hoy) y la lluvia del Paute de ese mismo día (registro/paute_pronostico.json
+    generado HOY = análisis de Open-Meteo de días pasados) fue ≥ 10 mm. Si no se cumple = titular (aplicado = False), así corre en todas
+    las corridas. Ojo: la memoria que recibe el laboratorio ya viene × 0,5 por demanda_real_mem (titular); la mitad es sobre esa."""
+    ts = mod.get("_ts"); mem = ctx.get("memoria")
+    if not ts or not isinstance(mem, list) or not mem:
+        return None
+    hoy = _ts_dt(ts).date()
+    serie = _q_celec_hasta(hoy.isoformat())
+    pr = _leer_json_lab(F_PAUTE_PRON) or {}
+    if len(serie) < 2 or str(pr.get("generado") or "")[:10] != hoy.isoformat():
+        return None
+    (d1, q1), (d0, q0) = serie[-1], serie[-2]
+    if (hoy - datetime.fromisoformat(d1).date()).days > 1:   # revisor 28 dic: con el Celec atrasado el salto ya no es "en 24 h"
+        return P, ctx, {"dia_celec": d1, "aplicado": False, "motivo": "celec_atrasado"}
+    por = dict(zip(pr.get("dias") or [], pr.get("lluvia_mm") or []))
+    ll = por.get(d1)
+    if not isinstance(ll, (int, float)) or q0 <= 0:
+        return None
+    info = {"dia_celec": d1, "q_dia_m3s": round(q1, 1), "q_dia_previo_m3s": round(q0, 1), "subida": round(q1 / q0 - 1, 3),
+            "lluvia_paute_mm": round(float(ll), 1), "umbral_subida": round(_MC_SUBE - 1, 2), "umbral_mm": _MC_MM}
+    if q1 <= _MC_SUBE * q0 or float(ll) < _MC_MM:
+        return P, ctx, dict(info, aplicado=False)
+    nueva = [round(float(x or 0.0) * 0.5, 2) for x in mem]
+    ctx["memoria"] = nueva
+    return P, ctx, dict(info, aplicado=True, memoria=nueva)
+
+
+_cand_3nov("memoria_mitad_crecida", c_memoria_mitad_crecida, "Memoria a la mitad solo en crecida confirmada (caudal +30 % y lluvia ≥ 10 mm)",
+           "comite_20261228_2 (idea del comité 28 dic, mazar_tendencia): en crecidas rápidas con lluvia fuerte (4–5 dic: 58,2 → 114,8 m³/s "
+           "con 27,4 y 19,4 mm en el Paute) la memoria del titular congeló la subida prevista en +0,80 m durante 11 h y dejó −1,1 a −1,5 m. "
+           "Solo cuando el caudal del último día cerrado del Celec sube > 30 % frente al día anterior y la lluvia del Paute de ese día es "
+           "≥ 10 mm (OJO: no es lluvia medida, es el pronóstico/análisis de Open-Meteo para días ya pasados, media de 2 puntos del Paute; no "
+           "hay dato medido a tiempo), la memoria de 48 h pasa a la mitad; el resto de los días = titular. Si el Celec diario viene "
+           "atrasado (último día cerrado de hace > 1 día) no actúa. Distinta de memoria_mitad (todos los días), "
+           "memoria_shock_reciente (mira el error, no la crecida) y rebote_seco_dia0 (crecidas sin lluvia). Umbrales CONGELADOS 2026-12-28. "
+           "Actúa pocos días (se habría activado el 5 y 6 dic): leerlo en los días activados (trayectorias distintas del titular); la "
+           "permanencia, que promedia todas las corridas, puede retirarlo por 0 %. Espera +2 % a 1 día(s) (el comité dice +3; prudente).",
+           origen="comité 2026-12-28 (comite_20261228_2)")
+
+
+# ───────────── Auditor 28 dic: Gemini 27 dic (rama candidato/gemini-2026-12-27-mem_25_paute_obs; revisor Claude independiente: APROBADO CON CAMBIOS) ─────────────
+def c_mem_25_paute_obs(P, ctx, mod):
+    """Gemini 27 dic, armado con piezas por el revisor (resultado idéntico al código de Gemini): memoria_mitad + paute_ajuste_completo
+    (factor observado del Paute entero, recortado a 1,5). Si la serie del Paute no cambia = None (no es un clon de memoria_mitad)."""
+    s0 = list(ctx.get("serieMazar") or [])
+    r = _combinar(P, ctx, mod, c_memoria_mitad, c_paute_ajuste_completo)
+    if not r or not r[1].get("serieMazar") or list(r[1]["serieMazar"]) == s0:
+        return None
+    return r
+
+
+CANDIDATOS["mem_25_paute_obs"] = {"f": c_mem_25_paute_obs, "promocion": "luis", "origen": "Gemini 2026-12-27",
+    "nombre": "Memoria al 25 % + Paute observado entero",
+    "hipotesis": "Gemini 27 dic, hipótesis reescrita por el revisor con el marcador pareado del 28 dic: memoria_mitad (la memoria queda al 25 % de "
+                 "la cruda mientras demanda_real_mem siga en el titular) + paute_ajuste_completo (factor observado entero, recortado a 1,5; hoy "
+                 "1,621 contra 1,117 del titular). De 0 a 5 días coincide con mem_25_paute_obs_5d_subida50_d6 cuando las subidas empiezan el "
+                 "día 1; lo nuevo es 7–14 días (sesgo del titular −4,15 m a 14 días; humedo_completo +19,9 % a 14 días). A 1 día el marcador no "
+                 "lo respalda (memoria_mitad −1,2 %, sin_mem_paute_obs −2,9 %). Ojo para promoverlo: aplicar_titular corre antes de armar la "
+                 "memoria (haría falta MEMORIA_FACTOR). Espera 0 % a 1 día(s) y +5 % a 14 días."}
