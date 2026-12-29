@@ -713,6 +713,18 @@ def factor_memoria_titular(aplicados):
     return f
 
 
+def c_coca_real_otras_sin_coca(P, ctx, mod):
+    s = mod.get("serieCocaRio")
+    if not s or not isinstance(s, list):
+        return None
+    ctx["serieCoca"] = list(s)
+    ctx["otrasPesoRf"] = 0.0
+    return P, ctx, {"serieCoca": list(s), "otrasPesoRf": 0.0}
+
+
+CANDIDATOS["coca_real_otras_sin_coca"] = {"f": c_coca_real_otras_sin_coca, "promocion": "luis", "origen": "Gemini 2026-12-28", "nombre": "Coca real y otras hidro sin acople", "hipotesis": "El río Coca con su caudal real de GloFAS y las otras centrales hidroeléctricas sin acoplarse al río Coca reducen el sesgo optimista a corto plazo sin perder la ganancia de largo plazo."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})
