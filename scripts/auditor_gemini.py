@@ -325,7 +325,7 @@ def enviar():
     if not os.environ.get("GEMINI_API_KEY", "").strip(): print("sin GEMINI_API_KEY"); return
     ms = GG.modelos(MODELOS)
     if not ms: return
-    texto, d = armar_texto(), None
+    texto, d, dudoso = armar_texto(), None, False
     for m in ms:   # 29 dic: si el modelo no acepta el lote, se prueba el siguiente (Flash)
         cuerpo = {"batch": {"display_name": f"auditor-mazar-{hoy}", "input_config": {"requests": {"requests": [
             {"request": {"contents": [{"role": "user", "parts": [{"text": texto}]}],
@@ -336,10 +336,10 @@ def enviar():
         except urllib.error.HTTPError as e:
             print("lote:", m, "HTTP", e.code, file=sys.stderr)
         except Exception as e:   # corte de red o demora: el lote pudo quedar creado, así que no se prueba otro modelo (no pagar dos veces)
-            print("lote:", m, repr(e)[:200], file=sys.stderr); break
-    if d is None:   # queda registro, para que no pase en silencio; la próxima corrida del día lo vuelve a intentar
-        out = os.path.join(RAIZ, "laboratorio", "propuestas", hoy + datetime.now(EC).strftime("-%H%M") + ".json")
-        json.dump({"fecha": hoy, "modelo": ms[-1], "estado": "no se pudo enviar el lote"}, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            print("lote:", m, repr(e)[:200], file=sys.stderr); dudoso = True; break
+    if d is None:   # queda registro, para que no pase en silencio; si nadie lo aceptó, la próxima corrida lo reintenta; si fue un corte de red, hoy ya no (pudo quedar creado)
+        out = os.path.join(RAIZ, "laboratorio", "propuestas", hoy + ("" if dudoso else datetime.now(EC).strftime("-%H%M")) + ".json")
+        json.dump({"fecha": hoy, "modelo": m, "estado": "no se pudo enviar el lote"}, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         print("::error::lote: no se pudo enviar"); return
     nombre = d.get("name") or _buscar(d, "name")
     if not isinstance(nombre, str) or not nombre.startswith("batches/"):

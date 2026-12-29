@@ -59,7 +59,7 @@ def real(pedido, d):
     base = next((m for m in sorted(PRECIO, key=len, reverse=True) if v == m or v.startswith(m + "-")), None)
     if base == pedido: return pedido
     print(f"::warning::Gemini: se pidió {pedido} y respondió {v}" + ("" if base else " (sin precio en la tabla)"))
-    return base or pedido
+    return base or v   # sin precio: precio() lo cobra como el más caro
 
 
 def anotar(quien, modelo, uso, factor=1.0):
