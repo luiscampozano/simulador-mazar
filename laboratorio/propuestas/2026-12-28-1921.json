@@ -1,0 +1,60 @@
+{
+ "fecha": "2026-12-28",
+ "modelo": "gemini-3.8-flash",
+ "gasto_mes_usd": 5.129,
+ "via": "llamada directa tras lote vacío o cortado (MAX_TOKENS)",
+ "propuestas": [
+  {
+   "propuesta": {
+    "id": "coca_real_otras_sin_coca",
+    "nombre": "Coca real y otras hidro sin acople",
+    "hipotesis": "El río Coca con su caudal real de GloFAS y las otras centrales hidroeléctricas sin acoplarse al río Coca reducen el sesgo optimista a corto plazo sin perder la ganancia de largo plazo.",
+    "promocion": "luis",
+    "por_que": "coca_rio_real es el modelo más certero a 14 días en el marcador actual (error de 3,426 m frente a 4,408 m del titular, -22,3 %), pero a 1–3 días arrastra un sesgo optimista de +37 cm porque el multiplicador rf del Coca infla artificialmente hasta 35 % a las 'otras' centrales del Pacífico y Austro (~1.139 MW). Fijar otrasPesoRf en 0 independiza a esas centrales de la cuenca amazónica y evita que Paute se descargue ficticiamente. La combinación ataca la sobrestimación de generación externa a corto plazo manteniendo el caudal real del Coca a 7–14 días.",
+    "codigo": "def c_coca_real_otras_sin_coca(P, ctx, mod):\n    s = mod.get(\"serieCocaRio\")\n    if not s or not isinstance(s, list):\n        return None\n    ctx[\"serieCoca\"] = list(s)\n    ctx[\"otrasPesoRf\"] = 0.0\n    return P, ctx, {\"serieCoca\": list(s), \"otrasPesoRf\": 0.0}"
+   },
+   "prueba": {
+    "ok": true,
+    "titular_1_7_14": [
+     2131.91,
+     2141.06,
+     2148.41
+    ],
+    "candidato_1_7_14": [
+     2131.91,
+     2141.01,
+     2148.35
+    ],
+    "cambios_mod": [
+     "otrasPesoRf",
+     "serieCoca"
+    ]
+   },
+   "estado": "lista para revisión de Claude"
+  },
+  {
+   "propuesta": {
+    "id": "intermedia_tope_22",
+    "nombre": "Aporte intermedio topado en 22 m³/s con crecida",
+    "hipotesis": "Topar el caudal de la cuenca intermedia en 22 m³/s cuando la entrada a Mazar supera 45 m³/s elimina el agua fantasma en Amaluza y corrige el sesgo optimista de +38 a +77 cm a 1–3 días.",
+    "promocion": "luis",
+    "por_que": "Con caudal alto de entrada a Mazar (~80–100 m³/s), la fórmula fija del titular (beta * qin = 0,47 * qin) supone entre 38 y 47 m³/s de aporte intermedio entre Mazar y Amaluza, cuando la cuenca intermedia (800 km²) físicamente rinde una mediana de ~18–21 m³/s según el balance de Celec. Esos ~20–25 m³/s de agua excedente cubren de forma irreal la generación de Molino, haciendo que el simulador apague Mazar (qt = 0) en horas valle y fines de semana, lo que explica los errores de +0,40 a +0,77 m observados en recientes_1d. Fijar el tope en 22 m³/s fuerza a Mazar a turbinar el caudal técnico real observado en Celec.",
+    "codigo": "def c_intermedia_tope_22(P, ctx, mod):\n    try:\n        qin = float(P.get(\"qMazar\") or 0.0)\n    except (ValueError, TypeError):\n        return None\n    if qin <= 45.0:\n        return None\n    ctx[\"interFijo\"] = 22.0\n    return P, ctx, {\"interFijo\": 22.0}"
+   },
+   "estado": "rechazada por validación: no se permite Try"
+  },
+  {
+   "propuesta": {
+    "id": "intermedia_tope_coca_real",
+    "nombre": "Intermedia topada y río Coca real",
+    "hipotesis": "Topar el aporte intermedio en 22 m³/s con caudales mayores a 45 m³/s y usar el río Coca real corrige simultáneamente el optimismo a 1–3 días y el pesimismo de 4 metros a 14 días.",
+    "promocion": "luis",
+    "por_que": "El titular sufre hoy de un doble sesgo de signo opuesto: es optimista a 1–3 días (sesgo +0,38 m a 1d y +0,71 m a 2d) por exceso de caudal intermedio simulado, y fuertemente pesimista a 14 días (sesgo -4,07 m) por atenuar el río Coca hacia niveles históricos bajos de estiaje. Al combinar el tope físico de 22 m³/s entre presas con la serie real de GloFAS para Coca Codo, se evita el apagado artificial de Mazar en el corto plazo y se sostiene la generación amazónica real en el mediano plazo. Ambas piezas actúan en subsistemas hidroeléctricos independientes sin pisarse.",
+    "codigo": "def c_intermedia_tope_coca_real(P, ctx, mod):\n    s = mod.get(\"serieCocaRio\")\n    if not s or not isinstance(s, list):\n        return None\n    try:\n        qin = float(P.get(\"qMazar\") or 0.0)\n    except (ValueError, TypeError):\n        return None\n    if qin <= 45.0:\n        return None\n    ctx[\"serieCoca\"] = list(s)\n    ctx[\"interFijo\"] = 22.0\n    return P, ctx, {\"serieCoca\": list(s), \"interFijo\": 22.0}"
+   },
+   "estado": "rechazada por validación: no se permite Try"
+  }
+ ],
+ "estado": "1 de 3 listas para revisión",
+ "rama": "candidato/gemini-2026-12-28-coca_real_otras_sin_coca"
+}
