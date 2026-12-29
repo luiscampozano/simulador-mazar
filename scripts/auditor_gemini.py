@@ -16,7 +16,7 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, "scripts"))
 import gasto_gemini as GG
 EC = timezone(timedelta(hours=-5))
-MODELOS = ["gemini-4-argon", "gemini-3.8-flash"]
+MODELOS = ["gemini-helium", "gemini-3.8-flash"]   # Luis 29 dic: nada en Argón ni Carbon (antes Argón)
 PERMITIDOS = {"min", "max", "abs", "round", "len", "range", "list", "dict", "float", "int", "sum", "enumerate", "zip", "sorted", "math", "None", "True", "False", "isinstance", "all", "any", "bool", "tuple", "reversed"}
 # Auditor 17 dic: eran 6.000 tokens, que incluyen lo que Argon piensa (sospecha de por qué el lote llegó vacío el 16 y el 17; se confirma
 # con "fin" en la propuesta). Costo extra máximo en lote: US$ 0,05 al día; los topes del mes (gasto_gemini.py) no cambian.
@@ -42,7 +42,7 @@ def _config(m, directo=False):
         # (su razonamiento se comió los 24.000): se sube a 48.000. Esa llamada costó US$ 0,17; el extra máximo es otro tanto y los
         # topes del mes (gasto_gemini.py) no cambian.
         return {"temperature": 0.6, "maxOutputTokens": 48000}
-    if directo:
+    if directo or m == "gemini-helium":   # 29 dic: Helio va sin thinkingBudget (con Argón en lote no se respetaba)
         return {"temperature": 0.6, "maxOutputTokens": SALIDA_ARGON}
     return {"temperature": 0.6, "maxOutputTokens": SALIDA_ARGON, "thinkingConfig": {"thinkingBudget": PENSAR_ARGON}}
 
@@ -318,18 +318,27 @@ def _procesar_seguro(p, texto, extra):
 
 
 def enviar():
+    import urllib.error
     hoy = datetime.now(EC).date().isoformat()
     if os.path.exists(os.path.join(RAIZ, "laboratorio", "propuestas", hoy + ".json")):
         print("ya hay propuesta de hoy"); return
     if not os.environ.get("GEMINI_API_KEY", "").strip(): print("sin GEMINI_API_KEY"); return
     ms = GG.modelos(MODELOS)
     if not ms: return
-    m = ms[0]
-    cuerpo = {"batch": {"display_name": f"auditor-mazar-{hoy}", "input_config": {"requests": {"requests": [
-        {"request": {"contents": [{"role": "user", "parts": [{"text": armar_texto()}]}],
-                     "generationConfig": _config(m)},
-         "metadata": {"key": "auditor"}}]}}}}
-    d = _api(f"models/{m}:batchGenerateContent", cuerpo)
+    texto, d = armar_texto(), None
+    for m in ms:   # 29 dic: si el modelo no acepta el lote, se prueba el siguiente (Flash)
+        cuerpo = {"batch": {"display_name": f"auditor-mazar-{hoy}", "input_config": {"requests": {"requests": [
+            {"request": {"contents": [{"role": "user", "parts": [{"text": texto}]}],
+                         "generationConfig": _config(m)},
+             "metadata": {"key": "auditor"}}]}}}}
+        try:
+            d = _api(f"models/{m}:batchGenerateContent", cuerpo); break
+        except urllib.error.HTTPError as e:
+            print("lote:", m, "HTTP", e.code, file=sys.stderr)
+    if d is None:   # queda registro, para que no pase en silencio; la próxima corrida del día lo vuelve a intentar
+        out = os.path.join(RAIZ, "laboratorio", "propuestas", hoy + datetime.now(EC).strftime("-%H%M") + ".json")
+        json.dump({"fecha": hoy, "modelo": ms[-1], "estado": "ningún modelo aceptó el lote"}, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        print("::error::lote: ningún modelo aceptó el lote"); return
     nombre = d.get("name") or _buscar(d, "name")
     if not isinstance(nombre, str) or not nombre.startswith("batches/"):
         print("lote: la respuesta no trae el nombre del lote; no se guarda", json.dumps(d)[:300], file=sys.stderr); return

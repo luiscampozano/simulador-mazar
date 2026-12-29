@@ -7,13 +7,26 @@ from datetime import datetime, timedelta, timezone
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 F = os.path.join(RAIZ, "laboratorio", "gasto_gemini.json")
-PRECIO = {"gemini-4-argon": (2.00, 10.00), "gemini-3.8-flash": (0.75, 3.75)}   # US$ por millón de tokens (entrada, salida)
+# US$ por millón de tokens (entrada, salida). 29 dic: Argón y Carbon 4/20 desde el 1 dic (la tabla seguía en 2/10: diciembre se anotó a la
+# mitad); desde el 15 dic Google responde con Carbon lo que se pide a Argón. Flash se duplica el 1 ene 2027.
+PRECIO = {"gemini-4-argon": (4.00, 20.00), "gemini-4-carbon": (4.00, 20.00), "gemini-4-neon": (3.00, 15.00),
+          "gemini-helium": (1.50, 7.50), "gemini-4-hydrogen": (1.50, 7.50), "gemini-3.8-flash": (0.75, 3.75)}
+CAMBIOS_PRECIO = [("2027-01-01", "gemini-3.8-flash", (1.50, 7.50))]
 SOLO_FLASH, PARAR = 6.0, 7.0   # Luis (5 nov): Argón hasta US$ 6 (+1), tope US$ 7. Antes: Luis (1 nov): pone la diferencia para el equipo; total Gemini ≈ US$ 40/mes (clima 34 + Mazar 6)
 EC = timezone(timedelta(hours=-5))
 
 
 def _mes():
     return datetime.now(EC).strftime("%Y-%m")
+
+
+def precio(modelo, dia=None):
+    """Precio vigente del modelo ese día; uno desconocido se cobra como el más caro (mejor contar de más que de menos)."""
+    dia = dia or datetime.now(EC).date().isoformat()
+    p = PRECIO.get(modelo) or max(PRECIO.values())
+    for desde, m, nuevo in CAMBIOS_PRECIO:
+        if m == modelo and dia >= desde: p = nuevo
+    return p
 
 
 def _leer():
@@ -41,7 +54,7 @@ def modelos(lista):
 
 def anotar(quien, modelo, uso, factor=1.0):
     """factor=0.5 para el modo lote (Batch API: mitad de precio)."""
-    pe, ps = PRECIO.get(modelo, (2.0, 10.0))
+    pe, ps = precio(modelo)
     usd = factor * (uso.get("promptTokenCount", 0) * pe + (uso.get("candidatesTokenCount", 0) + uso.get("thoughtsTokenCount", 0)) * ps) / 1e6
     d = _leer(); m = d.setdefault(_mes(), {"usd": 0.0, "llamadas": 0, "por_quien": {}})
     m["usd"] = round(m["usd"] + usd, 5); m["llamadas"] += 1

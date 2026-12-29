@@ -2,12 +2,12 @@
 marcadores, y deja su veredicto como comentario en el commit. Uso en GitHub Actions (secreto GEMINI_API_KEY):
   python revisor_gemini.py --manual laboratorio/GEMINI.md --base origin/main --archivos a.py b.json ...
   python revisor_gemini.py --prueba      (solo comprueba que la llave y el modelo funcionan)
-Modelos: primero gemini-4-argon; si falla, gemini-3.8-flash."""
+Modelos: primero gemini-helium; si falla, gemini-3.8-flash."""
 import argparse, json, os, subprocess, sys, time, urllib.request, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gasto_gemini as GG
 
-MODELOS = ["gemini-4-argon", "gemini-3.8-flash"]
+MODELOS = ["gemini-helium", "gemini-3.8-flash"]   # Luis 29 dic (antes Argón)
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
 MAX_CHARS = 220000
 MODELOS_SALTAR = set()   # cuota agotada o modelo no disponible: no reintentar   # tope de contexto por revisión (controla el costo)
