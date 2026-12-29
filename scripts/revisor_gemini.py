@@ -35,7 +35,7 @@ def preguntar(texto):
                 d = json.load(r)
             partes = d["candidates"][0]["content"]["parts"]
             uso = d.get("usageMetadata", {})
-            GG.anotar("revisor", m, uso)
+            GG.anotar("revisor", GG.real(m, d), uso)
             return m, "".join(p.get("text", "") for p in partes), uso
         except urllib.error.HTTPError as e:
             ultimo = f"{m}: HTTP {e.code} {e.read()[:300]!r}"

@@ -71,7 +71,7 @@ def gemini(texto, directo=False):
                                              headers={"Content-Type": "application/json", "x-goog-api-key": key})
                 with urllib.request.urlopen(req, timeout=240) as r:
                     d = json.load(r)
-                GG.anotar("auditor", m, d.get("usageMetadata", {}))
+                GG.anotar("auditor", GG.real(m, d), d.get("usageMetadata", {}))
                 c0 = d["candidates"][0]
                 if c0.get("finishReason") not in (None, "STOP"): print(m, "terminó por", c0.get("finishReason"), file=sys.stderr)
                 return m, "".join(p.get("text", "") for p in (c0.get("content") or {}).get("parts") or [])
@@ -268,7 +268,7 @@ def recoger():
     if "SUCCEEDED" in est:
         rs = _respuestas(d); r0 = (rs[0] if rs else {}) or {}
         resp_obj = r0.get("response") or {}
-        if resp_obj.get("usageMetadata"): GG.anotar("auditor_lote", p["modelo"], resp_obj["usageMetadata"], factor=0.5)
+        if resp_obj.get("usageMetadata"): GG.anotar("auditor_lote", GG.real(p["modelo"], resp_obj), resp_obj["usageMetadata"], factor=0.5)
         c0 = (resp_obj.get("candidates") or [{}])[0] or {}
         texto = "".join(x.get("text", "") for x in (c0.get("content") or {}).get("parts") or [])
         if r0.get("error"): extra["lote"]["error"] = r0["error"]
@@ -335,10 +335,12 @@ def enviar():
             d = _api(f"models/{m}:batchGenerateContent", cuerpo); break
         except urllib.error.HTTPError as e:
             print("lote:", m, "HTTP", e.code, file=sys.stderr)
+        except Exception as e:   # corte de red o demora: el lote pudo quedar creado, así que no se prueba otro modelo (no pagar dos veces)
+            print("lote:", m, repr(e)[:200], file=sys.stderr); break
     if d is None:   # queda registro, para que no pase en silencio; la próxima corrida del día lo vuelve a intentar
         out = os.path.join(RAIZ, "laboratorio", "propuestas", hoy + datetime.now(EC).strftime("-%H%M") + ".json")
-        json.dump({"fecha": hoy, "modelo": ms[-1], "estado": "ningún modelo aceptó el lote"}, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-        print("::error::lote: ningún modelo aceptó el lote"); return
+        json.dump({"fecha": hoy, "modelo": ms[-1], "estado": "no se pudo enviar el lote"}, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        print("::error::lote: no se pudo enviar"); return
     nombre = d.get("name") or _buscar(d, "name")
     if not isinstance(nombre, str) or not nombre.startswith("batches/"):
         print("lote: la respuesta no trae el nombre del lote; no se guarda", json.dumps(d)[:300], file=sys.stderr); return

@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 30   # auditor 23 dic: la llamada directa tras un lote vacío puede tardar (3 × 240 s por modelo)
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+        with: { fetch-depth: 0, ref: main }   # si esperó en cola, que vea el lote ya enviado
       - name: Gemini propone
         env: { GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}" }
         run: python3 scripts/auditor_gemini.py --lote   # Luis 23 nov (opción 2): modo lote, mitad de precio
