@@ -4,28 +4,38 @@ Legal: solo se guarda el pronóstico de AYER (corrida de las 07:00 de Ecuador de
 todas sus horas ya pasaron hace más de 1 hora → datos históricos, licencia CC BY 4.0 (© Google DeepMind / Google Research).
 Costo: BigQuery cobra por lo que revisa (toda la columna del planeta). Se lee UNA columna (lluvia media por hora) + la
 ubicación; candado por consulta (maximum_bytes_billed) y tope mensual propio para quedar dentro de lo gratis (1 TiB/mes).
-Uso: python sombra_diaria.py <salida.json> [AAAA-MM-DD día a verificar, por defecto ayer]
+Uso: python sombra_diaria.py <salida.json> [AAAA-MM-DD día a verificar; por defecto, el más antiguo que falte hasta ayer]
 """
 import datetime as dt, json, os, sys, urllib.request
 from google.cloud import bigquery
 from google.oauth2 import service_account
 
-CANDADO = 45 * 10**9          # bytes máximos por consulta
+CANDADO = 70 * 10**9          # bytes máximos por consulta (31 dic: eran 45; Google pasó a leer 66 GB en vez de 33; Luis: "Si")
 TOPE_MES = 900 * 10**9        # dentro de lo gratis (1 TiB ≈ 1.100 GB), con margen
+MAX_DIAS = 14                 # la prueba acordada: al completarla no consulta más (Luis, 31 dic)
 EC = dt.timezone(dt.timedelta(hours=-5))
 
 def main():
     sal = sys.argv[1]
-    dia = dt.date.fromisoformat(sys.argv[2]) if len(sys.argv) > 2 else (dt.datetime.now(EC) - dt.timedelta(days=1)).date()
     try:
         R = json.load(open(sal, encoding="utf-8"))
-    except Exception:
+    except FileNotFoundError:   # si el archivo está dañado, que falle: empezar de cero olvidaría lo gastado
         R = {"nota": "WeatherNext 3 en sombra: lluvia media prevista (mm) del día local 00–24 h, corrida de las 07:00 del día anterior. "
                      "Datos históricos CC BY 4.0, © Google DeepMind/Google Research (WeatherNext 3, experimental).",
              "dias": {}, "bytes_mes": {}}
+    if len(R["dias"]) >= MAX_DIAS:
+        print("prueba completa:", len(R["dias"]), "días; no se consulta más"); return
+    if len(sys.argv) > 2:
+        dia = dt.date.fromisoformat(sys.argv[2])
+    else:   # el día más antiguo que falte desde que empezó la prueba; si no falta ninguno, ayer
+        dia = ayer = (dt.datetime.now(EC) - dt.timedelta(days=1)).date()
+        if R["dias"]:
+            d = dt.date.fromisoformat(min(R["dias"]))
+            while d < ayer and d.isoformat() in R["dias"]: d += dt.timedelta(days=1)
+            dia = d
     if dia.isoformat() in R["dias"]:
         print("ya está", dia); return
-    mes = dia.strftime("%Y-%m")
+    mes = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m")   # el mes en que Google cuenta la consulta, no el del día verificado
     ini = dt.datetime.combine(dia - dt.timedelta(days=1), dt.time(12, 0), tzinfo=dt.timezone.utc)   # 07:00 EC de la víspera
     v0 = dt.datetime.combine(dia, dt.time(5, 0), tzinfo=dt.timezone.utc)                            # 00:00 EC del día
     h0 = int((v0 - ini).total_seconds() // 3600)                                                     # 17
@@ -53,12 +63,16 @@ def main():
     if os.environ.get("SOLO_SECO"):
         json.dump(R, open(sal, "w", encoding="utf-8"), ensure_ascii=False, indent=0); return
     if seco > CANDADO or usado + seco > TOPE_MES:
-        sys.exit("NO se corre: pasaría el candado o el tope mensual (para seguir dentro de lo gratis)")
+        # el freno no es un fallo: se anota y termina bien (sin correo de error)
+        print("::warning::NO se corre: pasaría el candado o el tope mensual (para seguir dentro de lo gratis)")
+        R.setdefault("saltados", {})[dia.isoformat()] = {"gb": round(seco / 1e9, 1), "usado_gb": round(usado / 1e9, 1)}
+        json.dump(R, open(sal, "w", encoding="utf-8"), ensure_ascii=False, indent=0); return
     job = bq.query(sql, job_config=bigquery.QueryJobConfig(maximum_bytes_billed=CANDADO, use_query_cache=False))
     filas = list(job.result())
     R["bytes_mes"][mes] = usado + (job.total_bytes_billed or seco)
     R["dias"][dia.isoformat()] = {"corrida_utc": ini.strftime("%Y-%m-%dT%H:%M"), "horas": [h0 + 1, h0 + 24],
                                   "ciudades": {f.c: {"mm": round(f.mm, 1), "celdas": f.celdas} for f in filas if f.mm is not None}}
+    R.get("saltados", {}).pop(dia.isoformat(), None)
     json.dump(R, open(sal, "w", encoding="utf-8"), ensure_ascii=False, indent=0)
     print(len(filas), "ciudades · facturado", (job.total_bytes_billed or 0) / 1e9, "GB")
 

@@ -2,10 +2,10 @@
 # Guarda solo pronósticos ya vencidos (históricos, CC BY 4.0) en datos/weathernext_sombra.json.
 name: WeatherNext sombra
 on:
-  schedule: [{ cron: "37 12 * * *" }]   # 07:37 Ecuador (consulta de 33 GB, dentro del candado)
+  schedule: [{ cron: "37 12 * * *" }]   # 07:37 Ecuador (consulta de 33 a 66 GB, dentro del candado de 70; para sola a los 14 días)
   workflow_dispatch:
     inputs:
-      dia: { description: "Día a verificar (AAAA-MM-DD, vacío = ayer)", required: false, default: "" }
+      dia: { description: "Día a verificar (AAAA-MM-DD, vacío = el más antiguo que falte)", required: false, default: "" }
       solo_seco: { description: "Solo medir, sin consultar", required: false, default: "" }
 permissions: { contents: write }
 concurrency: { group: weathernext-sombra, cancel-in-progress: false }
@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref_name }}" }   # lo último de la rama: así ve el día ya guardado y no paga dos veces
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q google-cloud-bigquery
@@ -28,4 +29,5 @@ jobs:
           git add datos/weathernext_sombra.json
           git diff --cached --quiet && exit 0
           git commit -q -m "WeatherNext sombra $(date -u +%F)"
-          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+          for i in 1 2 3 4 5 6; do git pull -q --rebase && git push -q && exit 0; git rebase --abort 2>/dev/null || true; sleep 5; done
+          echo "::error::no se pudo guardar: el gasto de esta consulta no quedó contado"; exit 1
