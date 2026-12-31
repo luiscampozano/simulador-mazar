@@ -1,0 +1,35 @@
+name: Sombra ICON
+# Luis, 31 dic 2026: ¿mejora la probabilidad de lluvia fuerte si se agrega el modelo alemán (ICON)? Solo registro
+# (registro/sombra_icon.json); no cambia la página. Regla congelada en scripts/sombra_icon.py.
+on:
+  schedule:
+    - cron: "38 12 * * *"   # 07:38 en Ecuador: lo medido ayer
+    - cron: "12 19 * * *"   # 14:12: la predicción de mañana
+    - cron: "44 21 * * *"   # 16:44: respaldo (si ya está guardada, no hace nada)
+    - cron: "26 0 * * *"    # 19:26: respaldo
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: sombra-icon
+  cancel-in-progress: false
+jobs:
+  sombra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - name: Registrar
+        run: python3 scripts/sombra_icon.py
+      - name: Guardar
+        if: always()
+        run: |
+          [ -f registro/sombra_icon.json ] || exit 0
+          git config user.name "datalab-robot"
+          git config user.email "datalab-robot@users.noreply.github.com"
+          git add registro/sombra_icon.json
+          git diff --cached --quiet && { echo "Sin cambios"; exit 0; }
+          git commit -m "Sombra ICON [skip ci]"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q && exit 0; sleep 10; done
+          exit 1
