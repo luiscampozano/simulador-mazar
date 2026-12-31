@@ -39,9 +39,9 @@ jobs:
             timeout 420 python -u clima_datos/vivo.py --subir $( [ $((10#$(date -u +%M))) -lt 10 ] && echo --pronosticos ) || echo "vivo falló $(date -u +%H:%M)"
             (cd scripts && timeout 600 python espejo_imerg.py) || echo "imerg falló $(date -u +%H:%M)"
             # 21 dic: los cron sueltos de este repo se saltan (el pronóstico hablado de las 00:17 no corrió). El bucle los despacha
-            # a su hora (UTC): voz 05/11/17 h, WeatherNext 12 h. Si se repite, no pasa nada: la voz se regraba y WeatherNext dice "ya está".
+            # a su hora (UTC): voz 05/11/17 h, WeatherNext 12 h, sombra de ICON 13, 19 y 22 h (31 dic: su cron de las 14:12 no corrió). Si se repite, no pasa nada: la voz se regraba y WeatherNext dice "ya está".
             h=$(date -u +%H); mi=$((10#$(date -u +%M)))
-            for par in "05 voz-pronostico.yml" "11 voz-pronostico.yml" "17 voz-pronostico.yml" "12 weathernext-sombra.yml"; do
+            for par in "05 voz-pronostico.yml" "11 voz-pronostico.yml" "17 voz-pronostico.yml" "12 weathernext-sombra.yml" "13 sombra-icon.yml" "19 sombra-icon.yml" "22 sombra-icon.yml"; do
               set -- $par
               if [ "$h" = "$1" ] && [ $mi -ge 15 ] && [ ! -e /tmp/despacho_$1_$2 ]; then
                 gh workflow run "$2" -R "${{ github.repository }}" && touch /tmp/despacho_$1_$2 || echo "no se pudo despachar $2"
