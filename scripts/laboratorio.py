@@ -803,11 +803,17 @@ def correr(P, ctx, par, mod, datos, simular, log=print, base=None):
     mod["_tit_qt"] = [round(float(d_tit[k]["qturb"]), 2) for k in range(3)]   # caudal turbinado de Mazar del titular, días 0–2 (base_laboral_lunes)
     mod["_tit_qt15"] = [round(float(d_tit[k]["qturb"]), 2) for k in range(min(_TIT_QT_DIAS, len(d_tit)))]   # días 0–14 (domingo_mazar_minimo, cerebro 17 nov)
     try:   # revisor 19 nov: media de los 4 pasos de 6 h de cada día (qturb de t = k es el instante, no el día); lo usa _fijar_mazar
-        d_p, _ = simular(_copia(P), _copia(ctx), par, horizonte=_TIT_QT_DIAS + 1, pasos=True)
+        d_p, _ = simular(_copia(P), _copia(ctx), par, horizonte=max(_TIT_QT_DIAS, HORIZ_REGION) + 1, pasos=True)
         mod["_tit_qt15_media"] = [round(sum(float(x["qturb"]) for x in d_p if k <= x["t"] < k + 1 - 1e-9) / 4.0, 2) for k in range(_TIT_QT_DIAS)]
         mod["_tit_paute15_media"] = [round(sum(float(x["paute"]) for x in d_p if k <= x["t"] < k + 1 - 1e-9) / 4.0, 1) for k in range(_TIT_QT_DIAS)]   # Paute (MW) medio por día del titular (mazar_proporcion_amaluza_baja, cerebro 24 nov)
     except Exception as e:
         log(f"Laboratorio: turbinado medio del titular no disponible: {e}")
+    try:   # auditor 31 dic (memoria_sin_inversion; revisor: try propio): entrada − turbinado medio por día del titular. La entrada no
+        # depende de la memoria; el turbinado sí, un poco, por la cota (kmz). Solo pasado/presente de esta corrida.
+        mod["_tit_bal_media"] = [round(sum(float(x["qin"]) - float(x["qturb"]) for x in d_p if k <= x["t"] < k + 1 - 1e-9) / 4.0, 2)
+                                 for k in range(HORIZ_REGION)]
+    except Exception as e:
+        log(f"Laboratorio: balance medio del titular no disponible: {e}")
     mod["_tit_qin"] = [round((float(d_tit[k]["qin"]) + float(d_tit[k + 1]["qin"])) / 2, 2) for k in range(3)]   # caudal de entrada medio del titular sin memoria, días 0–2 (entrada_noche_mazar0; revisor: media, no el instante)
     mod["_cota_obs"] = float(ctx["cota"])   # cota observada de la corrida (una pieza previa puede cambiar ctx["cota"], p. ej. embalse_combinado)
     mod["_tit_paute0"] = round(d_tit[0]["paute"], 1)   # Paute del titular en el día 0 (paute_guardian_dia0; revisor: sin mezclar el día 1)
@@ -9206,3 +9212,69 @@ CANDIDATOS["mem_25_paute_obs"] = {"f": c_mem_25_paute_obs, "promocion": "luis", 
                  "día 1; lo nuevo es 7–14 días (sesgo del titular −4,15 m a 14 días; humedo_completo +19,9 % a 14 días). A 1 día el marcador no "
                  "lo respalda (memoria_mitad −1,2 %, sin_mem_paute_obs −2,9 %). Ojo para promoverlo: aplicar_titular corre antes de armar la "
                  "memoria (haría falta MEMORIA_FACTOR). Espera 0 % a 1 día(s) y +5 % a 14 días."}
+
+
+# ───────────── Auditor 31 dic: cerebros 31 dic (aprobación permanente de Luis, 7 nov; revisor Claude independiente) ─────────────
+_OR_C31D = "cerebro 2026-12-31"
+
+
+def c_eta_media_coca_desvio_25(P, ctx, mod):
+    """Retador de Mazar 31 dic (idea 1): mazar_media_2d_eta_media (Mazar 48 h = media de 2 laborales con la eficiencia medida) +
+    _coca_desvio_25 (serie del río Coca 1 + 0,75·(x − 1)). Estricta: si una pieza no corre, no corre."""
+    return _combinar(P, ctx, mod, c_mazar_media_2d_media_eta, _coca_desvio_25)
+
+
+def c_mem25_paute_obs_coca_mitad(P, ctx, mod):
+    """Líder de Mazar 31 dic (idea 3): mem_25_paute_obs (memoria × 0,5 sobre la del titular + factor observado del Paute entero,
+    recortado a 1,5; None si la serie del Paute no cambia) + _coca_desvio_mitad (serie del Coca 1 + 0,5·(x − 1))."""
+    return _combinar(P, ctx, mod, c_mem_25_paute_obs, _coca_desvio_mitad)
+
+
+_MSI_DESDE = 3   # día desde el que actúa. CONGELADO 2026-12-31
+
+
+def c_memoria_sin_inversion(P, ctx, mod):
+    """Retador de Mazar 31 dic (idea 2, 'memoria_sin_inversion'): desde el día 3, en los días en que el balance físico del titular
+    (entrada − turbinado de Mazar, media de los 4 pasos de 6 h del día, mod["_tit_bal_media"], calculado en ESTA corrida; sin la
+    memoria en la entrada; el turbinado la refleja un poco por la cota) es negativo, la inyección positiva de la memoria de 48 h se lleva a 0. Días 0–2, días con balance ≥ 0 y memoria
+    negativa = titular. Si no cambia ningún día corre igual que el titular (aplicado = False), para no perder casos pareados."""
+    mem, bal = ctx.get("memoria"), mod.get("_tit_bal_media")
+    if not isinstance(mem, list) or not mem or not isinstance(bal, list) or not bal:
+        return None
+    nueva, dias = [float(x or 0.0) for x in mem], []
+    for k in range(_MSI_DESDE, min(len(nueva), len(bal))):
+        if isinstance(bal[k], (int, float)) and bal[k] < 0 and nueva[k] > 0:
+            nueva[k] = 0.0; dias.append(k)
+    if not dias:   # revisor: sin cambios, la memoria tal cual (idéntico al titular)
+        return P, ctx, {"memoria": list(mem), "aplicado": False, "dias_sin_memoria": []}
+    nueva = [round(x, 3) for x in nueva]
+    ctx["memoria"] = nueva
+    return P, ctx, {"memoria": nueva, "aplicado": bool(dias), "dias_sin_memoria": dias}
+
+
+CANDIDATOS["coca_desvio_25"] = {"f": _coca_desvio_25, "promocion": "luis", "origen": _OR_C31D + " (pieza de eta_media_coca_desvio_25)",
+    "nombre": "Desvío del Coca al 75 %",
+    "hipotesis": "Pieza suelta de eta_media_coca_desvio_25 (retador de Mazar 31 dic): la serie del río Coca conserva el 75 % de su desvío "
+                 "respecto de 1, en todos los días (1 + 0,75·(x − 1)). Hasta hoy solo corría combinada (mem_25_coca_desvio_25 +13,5 % a 14 "
+                 "días con 5 días; sin_mem_coca_desvio_25 +14,5 %); su versión al 50 %, coca_desvio_mitad, va +35 % a 14 días con 7 días y "
+                 "0 % a 1 día. Espera 0 % a 1 día(s) y +5 % a 14 días."}
+CANDIDATOS["eta_media_coca_desvio_25"] = {"f": c_eta_media_coca_desvio_25, "promocion": "luis", "origen": _OR_C31D,
+    "nombre": "Mazar media de 2 laborales (eficiencia medida) + desvío del Coca al 75 %",
+    "hipotesis": "Retador de Mazar 31 dic: mazar_media_2d_eta_media es el que más gana a 1 día en el marcador (+39,9 %, 8 días, 165 casos) "
+                 "pero contra el titular actual (con demanda_real_mem) empeora −18,6 % a 14 días según listos.py (el marcador, que lo mide contra las trayectorias guardadas del titular, da +1,7 %); el desvío del Coca al 75 % es la pieza que mejora 14 días "
+                 "(sin_mem_coca_desvio_25 +14,5 %). Juntas deberían conservar la ganancia a 1 día sin perder a 14. Espera +15 % a 1 día(s) "
+                 "y no empeorar a 14 días (prudente: la calibración dice que prometemos de más)."}
+CANDIDATOS["mem25_paute_obs_coca_mitad"] = {"f": c_mem25_paute_obs_coca_mitad, "promocion": "luis", "origen": _OR_C31D,
+    "nombre": "Memoria al 25 % + Paute observado entero + desvío del Coca a la mitad",
+    "hipotesis": "Líder de Mazar 31 dic: bajar la memoria gana a 1 día (mem_25_paute_obs +21 % con 3 días; memoria_shock_reciente +27 %) y "
+                 "el Coca a medio camino corrige el largo plazo (mem_25_coca_mitad +36,7 % a 14 días con 8 días). El líder pedía programarla el "
+                 "4 ene, cuando mem_25_paute_obs cumpla 7 días; se programa hoy para que llegue antes a 14 días (no cambia lo publicado). "
+                 "Si la serie del Paute no cambia no corre (como mem_25_paute_obs). Espera +10 % a 1 día(s) y +5 % a 14 días."}
+CANDIDATOS["memoria_sin_inversion"] = {"f": c_memoria_sin_inversion, "promocion": "luis", "origen": _OR_C31D,
+    "nombre": "Memoria sin caudal fantasma cuando el embalse pierde agua (desde el día 3)",
+    "hipotesis": "Retador de Mazar 31 dic: en la corrida de las 05 h del 31 dic, en los días 4–7 el balance físico (entrada − turbinado) era "
+                 "negativo (−1,7 / −5,5 / −3,3 / −9,7 m³/s) y la memoria inyectaba +18,5 / +14,1 / +9,7 / +12,8 m³/s: el embalse 'subía' "
+                 "perdiendo agua y la cota a 7 días quedó 2,27 m sobre sus piezas. Desde el día 3, en los días con balance negativo del "
+                 "titular (calculado en la misma corrida, sin datos del futuro), la memoria positiva pasa a 0; el resto = titular. Umbral y "
+                 "día de inicio CONGELADOS 2026-12-31. Revisor: la cota a 3 días es la del instante t = 3, así que 1–3 días quedan iguales al "
+                 "titular. Espera +5 % a 5 y 7 días y 0 % a 1 día(s) (la hipótesis del retador pedía ≥ 10 %)."}
