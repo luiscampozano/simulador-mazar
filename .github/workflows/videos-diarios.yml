@@ -114,6 +114,15 @@ jobs:
               curl -sfL -m 300 --retry 3 --retry-connrefused -o "/tmp/v/$f" "$R/$f" || { echo "no se pudo conservar $f: no se toca la rama"; exit 1; }
             fi
           done
+          # 1 ene 2027: GitHub no acepta archivos de más de 100 MB (el 3D del 31 dic pesó 103,8); se comprime más el que pase de 95 MB
+          for f in /tmp/v/*.mp4; do
+            for c in 23 26 29; do
+              [ "$(stat -c %s "$f")" -le 95000000 ] && break
+              echo "$(basename "$f") pesa $(stat -c %s "$f") bytes: se comprime con crf $c"
+              ffmpeg -v error -nostdin -y -i "$f" -c:v libx264 -crf "$c" -preset medium -pix_fmt yuv420p -c:a copy -movflags +faststart /tmp/menor.mp4 && mv /tmp/menor.mp4 "$f"
+            done
+            [ "$(stat -c %s "$f")" -gt 99000000 ] && { echo "::warning::$(basename "$f") sigue muy pesado: no se guarda"; rm "$f"; }
+          done
           ls -l /tmp/v
           printf "Videos de DataLab Ec del %s (los genera el robot cada mañana; no se publican solos).\n" "$DIA" > /tmp/v/LEEME.txt
           cd /tmp/v && git init -q && git checkout -q -b videos \
