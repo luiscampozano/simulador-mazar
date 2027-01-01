@@ -716,6 +716,33 @@ def factor_memoria_titular(aplicados):
     return f
 
 
+def c_memoria_adaptativa_sesgo(P, ctx, mod):
+    mem = ctx.get("memoria")
+    if not isinstance(mem, list) or not mem:
+        return None
+    s1 = (mod.get("aciertos") or {}).get("semana_1d") or {}
+    n = s1.get("n")
+    sesgo = s1.get("sesgo_m")
+    mae = s1.get("error_medio_m")
+    if (not isinstance(n, (int, float)) or isinstance(n, bool) or n < 40
+            or not isinstance(sesgo, (int, float)) or isinstance(sesgo, bool)
+            or not isinstance(mae, (int, float)) or isinstance(mae, bool) or mae <= 0.05):
+        return None
+    frac_sesgo = min(1.0, abs(float(sesgo)) / float(mae))
+    factor = max(0.0, 1.0 - frac_sesgo)
+    if factor >= 0.99:
+        return None
+    if factor <= 0.01:
+        ctx["memoria"] = None
+        return P, ctx, {"memoria": None}
+    nueva = [round(float(x or 0.0) * factor, 2) for x in mem]
+    ctx["memoria"] = nueva
+    return P, ctx, {"memoria": nueva}
+
+
+CANDIDATOS["memoria_adaptativa_sesgo"] = {"f": c_memoria_adaptativa_sesgo, "promocion": "luis", "origen": "Gemini 2027-01-01", "nombre": "Memoria modulada por el sesgo semanal", "hipotesis": "Escalar la memoria de 48 h por max(0, 1 − |sesgo_m| / error_medio_m) de la última semana (semana_1d, n ≥ 40) reduce el error medio a 1–3 días al menos 10 % durante rachas con deriva sistemática (optimista o pesimista) sin perder estabilidad cuando el error está centrado."}
+
+
 def aplicar_titular(P, ctx, mod, log=print):
     """Aplica los candidatos que ya pasaron a titular (laboratorio/titular.json). Sin promovidos no hace nada."""
     tit = _leer(F_TIT, {"promovidos": []})
