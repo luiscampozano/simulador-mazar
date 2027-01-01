@@ -6,12 +6,14 @@ solo se guarda en laboratorio/ y se compara después con la cota real de Celec a
 
 Regla de reemplazo (laboratorio/config.json):
   - un candidato "listo" le gana al titular a 1 día con al menos `mejora_min` (10 %) durante `dias_min` días con
-    datos, y no empeora a 3 ni a 7 días más de `tolerancia` (5 %/10 %);
+    datos, y además mejora a 3, 7 y 14 días al menos `entrada_min` (5 %, 3 % y 0 %) con `entrada_dias_min` días
+    medidos (7, 10 y 10). Luis, 1 ene 2027; antes bastaba con no empeorar más de 5 %. Meta futura de Luis: 7 %, 5 % y 3 %;
   - si `promocion_automatica` es true y el candidato es de promoción "auto", pasa a titular solo (se anota en
     laboratorio/historial.json y el auditor avisa a Luis). Los de promoción "luis" (cambian la metodología del
     número grande) siempre esperan su visto bueno.
-  - el titular reemplazado queda como "ex titular" (clave "anterior") en sombra 14 días más; vuelve a titular solo si
-    cumple la misma regla que cualquier candidato ("listo").
+  - el titular reemplazado queda como "ex titular" (clave "anterior") en sombra 14 días más; vuelve a titular con la
+    regla anterior (≥ `mejora_min` a 1 día y sin empeorar más de `tolerancia_*` a 3, 7 y 14 días): endurecer la entrada
+    no debe hacer más difícil quitar una pieza que falla (Luis, 1 ene 2027).
   - Regla de permanencia (Luis, 8 nov, todos los simuladores): un candidato (o el ex titular) con ≥ 14 días en sombra y
     ≥ 7 días medidos a 1 día sigue en sombra solo si es al menos 1 % mejor que el titular en algún plazo; si no, se
     retira (laboratorio/retirados.json) y deja de correrse.
@@ -39,6 +41,7 @@ HORIZ_REGION = 30   # días de la trayectoria completa que se guarda de la últi
 CONF_DEF = {"promocion_automatica": True, "activar_desde": "2026-10-31", "dias_min": 7, "casos_min": 40, "mejora_min": 0.10,
             "tolerancia_3d": 0.05, "tolerancia_7d": 0.05, "tolerancia_14d": 0.05, "ventana_dias": 7, "ventana_largo_dias": 14,
             "dias_min_7d": 5, "dias_min_14d": 5, "objetivo_cm": 5, "posible_cm": 7, "revertir_dias": 3,
+            "entrada_min": {"3": 0.05, "7": 0.03, "14": 0.0}, "entrada_dias_min": {"3": 7, "7": 10, "14": 10},
             "retiro_edad_dias": 14, "retiro_mejora_min": 0.01, "retiro_dias_min": 7, "retiro_casos_plazo": 5}
 # Regla de permanencia (Luis, 8 nov): ≥ 14 días en sombra y ningún plazo ≥ 1 % mejor que el titular → se retira.
 # Regla de Luis (30 oct): la meta es un modelo con error típico (mediana) de 5 cm o menos a 1 día ("objetivo"); 7 cm o
@@ -1003,7 +1006,13 @@ def marcador(reg, conf, ts_ahora):
         def dias_h(h):
             return (v.get(str(h)) or {}).get("dias", 0)
         suficiente = a1["dias"] >= conf["dias_min"] and a1["n"] >= conf["casos_min"]
-        largo_ok = dias_h(7) >= conf.get("dias_min_7d", 5) and dias_h(14) >= conf.get("dias_min_14d", 5)
+        # Luis, 1 ene 2027: la entrada pide mejorar también a 3, 7 y 14 días; el ex titular ("anterior") vuelve con la regla de antes
+        entra = m != "anterior"
+        e_min, e_dias = conf.get("entrada_min") or CONF_DEF["entrada_min"], conf.get("entrada_dias_min") or CONF_DEF["entrada_dias_min"]
+        if entra:
+            largo_ok = all(dias_h(h) >= d and rel(m, int(h)) is not None for h, d in e_dias.items())
+        else:
+            largo_ok = dias_h(7) >= conf.get("dias_min_7d", 5) and dias_h(14) >= conf.get("dias_min_14d", 5)
         if mejora <= -conf["mejora_min"] and suficiente:
             estado = "pierde"
         elif not suficiente:
@@ -1014,6 +1023,8 @@ def marcador(reg, conf, ts_ahora):
             estado = "empeora a largo plazo"
         elif not largo_ok:
             estado = "esperando 7 y 14 días"
+        elif entra and any((rel(m, int(h)) if rel(m, int(h)) is not None else -1) < x for h, x in e_min.items()):
+            estado = "mejora poco a largo plazo"
         else:
             estado = "listo"
         med = a1.get("mediana_m")
@@ -1084,7 +1095,7 @@ def _retirar(marc, ts, log=print):
 
 def promover(marc, conf, log=print):
     """Reemplazo automático (solo si config.promocion_automatica = true). Devuelve el aviso para Luis o None.
-    También revierte: si el titular anterior vuelve a ganar con la misma regla durante `revertir_dias`, se deshace el
+    También revierte: si el titular anterior vuelve a ganar (con la regla de antes, sin las mejoras de `entrada_min`) durante `revertir_dias`, se deshace el
     último reemplazo."""
     if not conf.get("promocion_automatica") or marc["actualizado"][:10] < conf.get("activar_desde", ""):
         return None
@@ -1092,7 +1103,7 @@ def promover(marc, conf, log=print):
     va = (marc.get("veredicto") or {}).get("anterior")
     rv = tit.get("revertido_ts")
     reciente = bool(rv) and (datetime.fromisoformat(marc["actualizado"]) - datetime.fromisoformat(rv)).days < 14
-    if tit.get("promovidos") and va and va.get("estado") == "listo" and not reciente:   # Luis 8 nov: el ex titular vuelve con la misma regla que cualquier candidato
+    if tit.get("promovidos") and va and va.get("estado") == "listo" and not reciente:   # Luis 1 ene 2027: el ex titular vuelve con la regla de antes, no con la de entrada
         m = tit["promovidos"].pop()
         tit["revertido_ts"] = marc["actualizado"]   # revisor 7 dic: 'anterior' es el modelo sin NINGÚN promovido; no deshacer dos seguidos
         _escribir(F_TIT, tit)
