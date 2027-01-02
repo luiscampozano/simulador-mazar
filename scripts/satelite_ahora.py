@@ -120,7 +120,7 @@ def glm(desde, hasta):
 
 
 def historia(t1, pun1, pun0, flashes):
-    """Puntos satélite por ciudad (Guayaquil 10, las demás 5) con las últimas 13 h, para la tabla de estaciones."""
+    """Puntos satélite por ciudad (Guayaquil 11, las demás 5) con las últimas 13 h, para la tabla de estaciones."""
     P = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "puntos_satelite.json"), encoding="utf-8"))
     ids, lats, lons = [], [], []
     for c, ps in P.items():
@@ -142,6 +142,11 @@ def historia(t1, pun1, pun0, flashes):
         assert isinstance(H.get("serie"), list)
     except Exception:
         H = {"serie": []}
+    # 2 ene 2027 (Luis): el punto "Monte Sinaí" estaba a 4 km del barrio, junto a Ciudad Victoria. Lo guardado antes pasa a ese
+    # nombre y Monte Sinaí empieza de cero en su sitio real (no se mezclan los dos lugares).
+    for e in H["serie"]:
+        p = e.get("p") or {}
+        if e.get("t", "") < "2027-01-04" and "Guayaquil|Monte Sinaí" in p and "Guayaquil|Ciudad Victoria" not in p: p["Guayaquil|Ciudad Victoria"] = p.pop("Guayaquil|Monte Sinaí")
     lim = (t1 - timedelta(hours=13)).isoformat()
     serie = [e for e in H["serie"] if e.get("t", "") >= lim and e.get("t") != t1.isoformat()] + [{"t": t1.isoformat(), "p": reg}]
     H = {"generado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "puntos": P,
