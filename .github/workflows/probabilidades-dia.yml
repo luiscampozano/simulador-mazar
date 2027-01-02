@@ -1,0 +1,26 @@
+name: Probabilidades de lluvia (4 veces al día)
+# Luis, 1 ene 2027. Lo dispara el reloj del robot después de cada corrida de los ensambles; el cron queda de respaldo (si ya hay una
+# de menos de 3 horas, el script no hace nada). Guarda en la rama "prob"; la página toma de ahí la más nueva.
+on:
+  schedule:
+    - cron: "52 1,7,13,19 * * *"   # 20:52, 02:52, 08:52 y 14:52 en Ecuador
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: { group: probabilidades-dia, cancel-in-progress: false }
+jobs:
+  calcular:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rama de datos
+        run: |
+          R="https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}"
+          if git ls-remote --exit-code --heads origin prob >/dev/null; then git clone -q --depth 1 --branch prob "$R" _prob
+          else mkdir _prob && cd _prob && git init -q -b prob && git remote add origin "$R"; fi
+      - run: python3 scripts/probabilidades_dia.py _prob
+      - name: Guardar
+        run: |
+          cd _prob && git add -A && git diff --cached --quiet && exit 0
+          git -c user.name=datalab-robot -c user.email=datalab-robot@users.noreply.github.com commit -q -m "Probabilidades $(date -u +%FT%H:%M) [skip ci]"
+          for i in 1 2 3; do git push -q origin prob && exit 0; sleep 8; git pull -q --rebase origin prob || true; done; exit 1

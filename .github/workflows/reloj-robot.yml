@@ -35,6 +35,8 @@ jobs:
           disparar() { gh api -X POST "repos/${{ github.repository }}/actions/workflows/robot-cota.yml/dispatches" -f ref=main && echo "robot disparado $(date -u +%H:%M) UTC ($1)"; }
           # Luis 25 nov: el cron de "Demanda por distribuidora" solo corría ~3 veces al día; el reloj lo dispara cada media hora
           dist() { gh api -X POST "repos/${{ github.repository }}/actions/workflows/distribuidoras.yml/dispatches" -f ref=main && echo "distribuidoras $(date -u +%H:%M) UTC"; }
+          # Luis 1 ene 2027: las probabilidades deben salir 4 veces al día y GitHub se saltaba 2; el reloj dispara el robot gratis
+          prob() { gh api -X POST "repos/${{ github.repository }}/actions/workflows/probabilidades-dia.yml/dispatches" -f ref=main && echo "probabilidades $(date -u +%H:%M) UTC"; }
           # Luis 26 nov: GitHub atrasa horas la bitácora de las 06:25 (repo privado) y el video "lluvia del día 3D" se quedaba
           # sin hacer. De 08:00 a 18:59 (Ecuador), una vez por hora: si el 3D de ayer no está en la rama "videos" pero la
           # página ya muestra la lluvia de ayer, dispara "Videos diarios" (sin día: solo hace los que falten).
@@ -53,7 +55,7 @@ jobs:
             [ "${n:-9}" -lt 2 ] || { echo "3D de $a: ya se disparó $n veces hoy"; return 0; }
             gh api -X POST "repos/${{ github.repository }}/actions/workflows/videos-diarios.yml/dispatches" -f ref=main && echo "videos disparados $(date -u +%H:%M) UTC (falta el 3D de $a)"
           }
-          fin=$(( $(date +%s) + 340*60 )); ultima_celec=$(python3 /tmp/ultima.py); hora_disparo=""; media_dist=""; hora_3d=""; relevo=0
+          fin=$(( $(date +%s) + 340*60 )); ultima_celec=$(python3 /tmp/ultima.py); hora_disparo=""; media_dist=""; hora_3d=""; hora_prob=""; relevo=0
           echo "Celec al empezar: $ultima_celec"
           while [ $(date +%s) -lt $fin ]; do
             sleep 300
@@ -65,6 +67,7 @@ jobs:
             c=$(python3 /tmp/ultima.py); h=$(date -u +%Y%m%d%H); m=$((10#$(date -u +%M)))
             md="$h$(( m >= 30 ? 1 : 0 ))"; mm=$(( m % 30 ))
             if [ "$md" != "$media_dist" ] && [ $mm -ge 4 ]; then dist || true; media_dist=$md; fi
+            case "${h: -2}" in 01|07|13|19) if [ "$h" != "$hora_prob" ] && [ $m -ge 25 ]; then prob || true; hora_prob=$h; fi;; esac
             if [ "$h" != "$hora_3d" ] && [ $m -ge 10 ]; then video3d || true; hora_3d=$h; fi
             if [ -n "$c" ] && [ "$c" != "$ultima_celec" ]; then
               disparar "nueva cota de Celec: $c" || true; ultima_celec=$c; hora_disparo=$h
