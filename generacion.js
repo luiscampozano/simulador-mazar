@@ -117,7 +117,7 @@
       <div class="g-legend"><span><i class="s" style="background:var(--g-col);border-radius:50%;width:8px;height:8px"></i>cota de Amaluza cada hora</span><span><i class="s" style="background:var(--g-real)"></i>MW generados por Molino</span></div>
       <div class="g-lbl" id="g-am-t"></div><div class="g-chart"><svg id="g-am" role="img" aria-label="Cota de Amaluza hora a hora"></svg></div>
       <div class="g-chart"><svg id="g-am-mw" role="img" aria-label="Molino: generación hora a hora"></svg></div></div>
-      <div class="g-box g-col"><div class="g-head"><div><h3 class="g-h3">Coca Codo Sinclair: lo que genera hora a hora</h3><div class="g-sub">Barras: MW generados. Rojo: horas en paro (genera menos de 100 MW teniendo río). El caudal del río está en "Río Coca hora a hora".</div></div>${selRango("cc")}</div>
+      <div class="g-box g-col"><div class="g-head"><div><h3 class="g-h3">Coca Codo Sinclair: lo que genera hora a hora</h3><div class="g-sub">Barras: MW generados. Rojo: horas en paro (genera menos de 150 MW teniendo río). El caudal del río está en "Río Coca hora a hora".</div></div>${selRango("cc")}</div>
       <div id="g-cc-alerta"></div>
       <div class="g-legend"><span><i class="s" style="background:var(--g-ok)"></i>MW generados</span><span><i class="s" style="background:var(--g-crit)"></i>hora en paro</span></div>
       <div class="g-chart"><svg id="g-cc" role="img" aria-label="Coca Codo: generación hora a hora"></svg></div>
@@ -373,7 +373,7 @@
     const ult12 = BL.slice(-6), mwDe = (c, bs) => bs.length ? bs.reduce((a, b) => a + c.pl.reduce((x, p) => x + (b.mw[p] || 0), 0), 0) / bs.length : null;
     const CH = (G.coca_horas || []).filter(x => x[1] != null);
     const rio24 = t => { const k = new Date(t - 5 * 36e5).toISOString().slice(0, 13), x = CH.find(y => y[0] === k); return x ? x[1] : null; };
-    const paro24 = BL.filter(b => b.tb > Date.now() - 864e5 && b.mw["Coca Codo"] != null && b.mw["Coca Codo"] < 100 && (rio24(b.ta) || 0) > 150)
+    const paro24 = BL.filter(b => b.tb > Date.now() - 864e5 && b.mw["Coca Codo"] != null && b.mw["Coca Codo"] < 150 && (rio24(b.ta) || 0) > 150)
       .reduce((a, b) => a + Math.round((b.tb - Math.max(b.ta, Date.now() - 864e5)) / 36e5), 0);   // horas en paro con lo REAL de Cenace (27 nov)
     if ($("g-sem")) $("g-sem").innerHTML = CENTRALES.map(c => {
       const r = RR[c.k] || {}, me = RE[c.k] || [], ih = (r.dias || []).indexOf(hoy);
@@ -399,18 +399,26 @@
       // que la línea de "Generación hidroeléctrica"); antes salían del caudal turbinado de Celec × 5,25, que llega escalonado.
       const rioEn = t => { const k = new Date(t - 5 * 36e5).toISOString().slice(0, 13), x = CC.find(y => y[0] === k); return x ? x[1] : null; };
       const BLc = bloquesN(Math.ceil(RANGO / 24) + 1).filter(b => b.tb > x0 && b.ta < x1 && b.mw["Coca Codo"] != null);
-      const enParo = b => (b.mw["Coca Codo"] || 0) < 100 && (rioEn(Math.max(b.ta, x0)) || 0) > 150;
+      const enParo = b => (b.mw["Coca Codo"] || 0) < 150 && (rioEn(Math.max(b.ta, x0)) || 0) > 150;
       const barras = BLc.map(b => [Math.max(b.ta, x0) + 3e5, Math.min(b.tb, x1) - 3e5, 0, b.mw["Coca Codo"] || 0, enParo(b) ? "var(--g-crit)" : "var(--g-ok)"]);
       const zonas = BLc.filter(enParo).map(b => [Math.max(b.ta, x0), Math.min(b.tb, x1), "var(--g-crit)"]);
       const xt = marcasHora(CC.map(x => x[0]), tOf);
       grafico("g-cc", { x0, x1, y0: 0, y1: 1500, yt: [0, 300, 600, 900, 1200, 1500], xt, zonas, series: [{ tipo: "barras", d: barras }] });
-      const par = [];   // horas en paro según lo real (una entrada por hora de cada bloque en paro)
-      BLc.filter(enParo).forEach(b => { const a = Math.max(b.ta, x0), z = Math.min(b.tb, x1), n = Math.max(1, Math.round((z - a) / 36e5));   // horas reales del bloque
-        for (let i = 0; i < n; i++) par.push([new Date(a + i * 36e5 - 5 * 36e5).toISOString().slice(0, 13), rioEn(a) || 0, b.mw["Coca Codo"] || 0]); });
-      if (par.length >= 2) {
-        let sub = null; CC.forEach((x, i) => { if (i >= 2 && !sub && x[1] >= CC[i - 2][1] * 1.5 && x[1] - CC[i - 2][1] >= 100) sub = [CC[i - 2], x]; });
-        const perd = par.reduce((a, x) => a + Math.max(0, Math.min(1200, 5.25 * (x[1] - 21)) - x[2]), 0);
-        $("g-cc-alerta").innerHTML = `<div class="g-alerta">⚠️ <b>Paro de Coca Codo:</b> ${par.length} h sin generar en las últimas ${RANGO} h${sub ? `; el río subió de ${f(sub[0][1])} a ${f(sub[1][1])} m³/s en 2 h (${sub[1][0].slice(11, 13)}:00), la señal típica de una crecida con sedimentos` : ""}. Con el río que tenía pudo generar ~${f(Math.round(perd / 100) * 100)} MWh más.</div>`;
+      // el aviso cuenta el paro completo (hasta 72 h) aunque el gráfico muestre 24 h; sale solo si el paro toca lo que se ve
+      const CT = G.coca_horas || [], t0 = tOf(CT[0][0]), rioT = t => { const k = new Date(t - 5 * 36e5).toISOString().slice(0, 13), x = CT.find(y => y[0] === k); return x ? x[1] : null; };
+      const PB = bloquesN(4).filter(b => b.ta >= t0 && b.ta < x1 && b.mw["Coca Codo"] != null && b.mw["Coca Codo"] < 150 && (rioT(b.ta) || 0) > 150);
+      const hs = PB.reduce((a, b) => a + (b.tb - b.ta) / 36e5, 0);
+      if (hs >= 2 && BLc.some(enParo)) {
+        // Luis 2 ene: si el río que publica Celec queda fijo durante el paro (1 ene: 183 m³/s por 28 h), no se calcula la energía que se dejó de generar
+        let sub = null, fijo = 0, run = 0, ant = null;
+        CT.forEach((x, i) => {
+          if (i >= 2 && !sub && CT[i - 2][1] != null && x[1] >= CT[i - 2][1] * 1.5 && x[1] - CT[i - 2][1] >= 100) sub = [CT[i - 2], x];
+          const t = tOf(x[0]); if (x[1] == null) return; if (!PB.some(b => b.ta < t + 36e5 && b.tb > t)) { run = 0; ant = null; return; }
+          run = x[1] === ant ? run + 1 : 1; ant = x[1]; fijo = Math.max(fijo, run); });
+        const quieto = fijo >= 6, diaDe = t => new Date(t - 5 * 36e5).toISOString().slice(0, 10), dias = [...new Set(PB.map(b => diaDe(b.ta)))];
+        const cuando = dias.length === 1 ? `el ${new Date(dias[0] + "T12:00:00Z").toLocaleDateString("es-EC", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).replace(",", "")}` : "en las últimas 72 h";
+        const perd = PB.reduce((a, b) => a + (b.tb - b.ta) / 36e5 * Math.max(0, Math.min(1200, 5.25 * (rioT(b.ta) - 21)) - b.mw["Coca Codo"]), 0);
+        $("g-cc-alerta").innerHTML = `<div class="g-alerta">⚠️ <b>Paro de Coca Codo:</b> ${f(Math.round(hs))} h casi sin generar ${cuando}${sub && !quieto ? `; el río subió de ${f(sub[0][1])} a ${f(sub[1][1])} m³/s en 2 h (${sub[1][0].slice(11, 13)}:00), la señal típica de una crecida con sedimentos` : ""}. ${quieto ? `El caudal del río que publica Celec no cambió en ${fijo} de esas horas, así que no calculamos cuánta energía se dejó de generar.` : `Con el río que tenía pudo generar ~${f(Math.round(perd / 100) * 100)} MWh más.`}</div>`;
       } else $("g-cc-alerta").innerHTML = "";
     }
     // Luis 19 nov: tres gráficas separadas (Mazar, cuenca del Paute, río Coca), 48 h, promedio de 6 h y lo normal del mes
